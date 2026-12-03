@@ -4074,9 +4074,9 @@ const HubLinks = (() => {
     };
     input.focus();
   }
-  function titleRow(doc, preview = true) {
+  function titleRow(doc, preview = true, folder = preview) {
     return '<span class="hub-copy"><strong>' + esc(doc.title) + '</strong>'
-      + '<small>' + [preview ? doc.folder : '', format(doc.updatedAt)].filter(Boolean).map(esc).join('　') + '</small>'
+      + '<small>' + [folder ? doc.folder : '', format(doc.updatedAt)].filter(Boolean).map(esc).join('　') + '</small>'
       + (preview && doc.preview ? '<span class="hub-preview">' + esc(doc.preview) + '</span>' : '') + '</span>';
   }
   function node(html) {
@@ -4217,7 +4217,7 @@ const HubLinks = (() => {
     if (signal.aborted || !isAlive(context)) return;
     box.removeAttribute('aria-busy');
     if (!found) return;
-    box.append(node(titleRow(found)));
+    box.append(node(titleRow(found, false, true)));
     const form = node('<form><div class="hub-parts"></div><div class="hub-controls"><select aria-label="가져오기 방식"><option value="append">이어서 추가</option><option value="replace">바꾸기</option></select><button class="btn accent" disabled>가져오기</button></div></form>');
     const parts = form.querySelector('.hub-parts'), submit = form.querySelector('button');
     const paragraphs = new Map();
