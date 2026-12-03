@@ -406,6 +406,38 @@ body.noglass .tabbar button.on{background:none}
   .savechip{width:20px}
 }
 @media (min-width:821px){.lrow .sub2{display:none}}
+
+/* 기존 상세 시트와 다이얼로그 안의 허브 연결 */
+.hub-links,.hub-dialog{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.hub-head,.hub-head>div,.hub-docrow,.hub-controls,.hub-related-row{display:flex;align-items:center;gap:8px}
+.hub-head{justify-content:space-between}
+.hub-head h3{display:flex;align-items:center;gap:8px;margin:0}
+.hub-links .btn.icon{width:44px;height:44px;padding:0;flex:0 0 44px}
+.hub-links svg{width:18px;height:18px;flex:none}
+.hub-links .btn:disabled{opacity:.32;cursor:default}
+.hub-light{width:7px;height:7px;flex:none;border-radius:50%;background:#8e8e93}
+.hub-light.online{background:#34c759;box-shadow:0 0 6px #34c75987}
+.hub-light.stale{background:#ff9f0a;box-shadow:0 0 6px #ff9f0a85}
+.hub-docrow,.hub-related-row{min-height:48px;border-top:1px solid var(--sep,var(--line));padding:6px 0}
+.hub-docrow>a,.hub-docrow>.hub-copy{color:inherit;text-decoration:none;flex:1;min-width:0}
+.hub-copy{display:grid;gap:3px;text-align:left;overflow-wrap:anywhere}
+.hub-copy strong,.hub-related-row strong{font-size:14px;font-weight:650}
+.hub-copy small,.hub-related-row small{font-size:11px;color:var(--muted,var(--text-2))}
+.hub-preview{font-size:13px;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.hub-related{padding-top:14px}
+.hub-related-row{color:var(--accent);text-decoration:none;flex-wrap:wrap}
+.hub-related-row small{margin-inline-start:auto}
+.hub-controls{margin-block:8px 12px}
+.hub-controls input,.hub-controls select{border:1px solid var(--sep,var(--line));border-radius:10px;color:inherit;background:var(--sunken);font:inherit;font-size:16px;padding:8px;min-height:44px}
+.hub-controls input{min-width:0;width:0;flex:1;user-select:text}
+.hub-controls select{max-width:48%}
+.hub-controls button{flex:none;min-height:44px}
+.hub-result{display:block;width:100%;min-height:44px;color:inherit;font:inherit;text-align:left;background:none;border:0;border-bottom:1px solid var(--sep,var(--line));padding:8px 2px}
+.hub-parts{max-height:40dvh;overflow:auto;margin-block:10px;overscroll-behavior:contain}
+.hub-parts label{display:flex;align-items:flex-start;gap:10px;min-height:44px;padding:8px 2px;border-bottom:1px solid var(--sep,var(--line))}
+.hub-parts label input{margin-top:4px;accent-color:var(--accent);flex:none}
+.hub-parts label span{white-space:pre-line;overflow-wrap:anywhere;user-select:text}
+
 </style>
 
 <div class="bar">
@@ -453,6 +485,7 @@ body.noglass .tabbar button.on{background:none}
         <div class="lab">동기화</div>
         <button data-act="sync">지금 동기화</button>
         <button data-act="forcepull">저장소에서 다시 받기</button>
+        <button data-act="hubcfg">허브 연결 설정</button>
         <button data-act="ghcfg">GitHub 연결 설정…</button>
         <div class="div"></div>
         <div class="lab">검색 스토어</div>
@@ -936,6 +969,7 @@ function normalize(d) {
       cover: a.cover || a.coverUrl || "", appleId: a.appleId || null,
       rating: isNum(a.rating) ? clamp(r1(a.rating)) : null,
       review: a.review || "", added: a.added || now(),
+      ...(Array.isArray(a.hubRefs) ? { hubRefs: a.hubRefs } : {}),
       ratedAt: a.ratedAt || (isNum(a.rating) ? (a.added || now()) : null)
     });
     // v1: 곡이 앨범 안에 중첩돼 있던 구조를 펼친다.
@@ -965,7 +999,8 @@ function normalize(d) {
     if (!ar || !ar.name) continue;
     out.artists.push({
       id: ar.id || uid("r"), key: ar.key || akey(ar.name), name: ar.name,
-      rating: isNum(ar.rating) ? clamp(r1(ar.rating)) : null, note: ar.note || ""
+      rating: isNum(ar.rating) ? clamp(r1(ar.rating)) : null, note: ar.note || "",
+      ...(Array.isArray(ar.hubRefs) ? {hubRefs:ar.hubRefs} : {}),
     });
   }
   return out;
@@ -977,6 +1012,8 @@ function mkTrack(t, albumId, fallbackArtist, i) {
     no: t.no || t.trackNo || i + 1, disc: t.disc || 1,
     title: t.title || "제목 없음", artist, artistKey: akey(artist),
     album: t.album || "", ms: t.ms || 0,
+    ...(t.appleId ? {appleId:t.appleId} : {}),
+    ...(Array.isArray(t.hubRefs) ? {hubRefs:t.hubRefs} : {}),
     rating: isNum(t.rating) ? clamp(r1(t.rating)) : null,
     flags: Array.isArray(t.flags) ? t.flags.slice() : [],
     review: t.review || t.note || "", added: t.added || now(),
@@ -1384,7 +1421,7 @@ function mapSongRows(rows) {
   return rows
     .filter(r => (r.wrapperType === "track" || r.kind === "song") && r.kind !== "music-video")
     .sort((a, b) => ((a.discNumber || 1) - (b.discNumber || 1)) || ((a.trackNumber || 0) - (b.trackNumber || 0)))
-    .map((r, i) => ({ no: r.trackNumber || i + 1, disc: r.discNumber || 1, title: r.trackName || "제목 없음", ms: r.trackTimeMillis || 0 }));
+    .map((r, i) => ({ appleId:r.trackId, no: r.trackNumber || i + 1, disc: r.discNumber || 1, title: r.trackName || "제목 없음", ms: r.trackTimeMillis || 0 }));
 }
 /* 앨범 색인에는 안 잡히는데 곡은 잡히는 앨범이 있다 (인디·믹스테이프에서 잦음).
    곡 검색 결과를 collectionId로 묶어 앨범 후보로 되돌린다. */
@@ -1782,7 +1819,25 @@ function mosaicHTML(covers, name, style) {
 }
 
 /* ==================== 시트 ==================== */
+const hubSheetKinds = ["album", "track", "artist"];
+function hubDeepLink() {
+  const params = new URLSearchParams(location.hash.slice(1));
+  const kind = hubSheetKinds.find(key => params.has(key));
+  const find = {album, track, artist:artistByKey};
+  const id = kind ? params.get(kind).normalize("NFC") : null;
+  if (kind && id && find[kind](id)) {
+    const view = {album:"albums", track:"tracks", artist:"artists"}[kind];
+    if (ui.view !== view) { ui.view = view; window.scrollTo({top:0}); render(); }
+    openSheet(kind, id);
+  } else if (!kind && ui.sheet && hubSheetKinds.includes(ui.sheet.kind)) closeSheet();
+}
+addEventListener("hashchange", hubDeepLink);
+
 function openSheet(kind, id) {
+  if (hubSheetKinds.includes(kind)) history.replaceState(history.state, "", "#" + kind + "=" + encodeURIComponent(id));
+  else if (hubSheetKinds.some(key => location.hash.startsWith("#" + key + "="))) {
+    history.replaceState(history.state, "", location.pathname + location.search);
+  }
   ui.sheet = { kind, id };
   ui.openTrack = null;
   document.body.classList.add("modal");
@@ -1792,6 +1847,10 @@ function openSheet(kind, id) {
   renderSheet();
 }
 function closeSheet() {
+  HubLinks.unmount();
+  if (hubSheetKinds.some(key => location.hash.startsWith("#" + key + "="))) {
+    history.replaceState(history.state, "", location.pathname + location.search);
+  }
   ui.sheet = null;
   el.sheet.classList.remove("show");
   if (!el.dlg.classList.contains("show")) document.body.classList.remove("modal");
@@ -1800,6 +1859,7 @@ function closeSheet() {
 }
 function renderSheet() {
   if (!ui.sheet) return;
+  if (ui.sheet.kind === "guide") HubLinks.unmount();
   if (ui.sheet.kind === "album") renderAlbumSheet();
   else if (ui.sheet.kind === "track") renderTrackSheet();
   else if (ui.sheet.kind === "guide") renderGuideSheet();
@@ -1822,6 +1882,23 @@ const SCALE = [
   [3.5, "3.5–3.9", "아쉬운 편"],
   [3.0, "3.5 미만", "별로인 편"]
 ];
+function artistMetaForHub(artist) {
+  return {
+    get hubRefs() { return undefined; },
+    set hubRefs(value) {
+      setArtistMeta(artist.key, artist.name, {hubRefs:value});
+    },
+  };
+}
+function mountHubSheet(kind, id, field, target, artist) {
+  const root = document.createElement("section");
+  root.className = "sec hub-links";
+  field.closest(".sec").after(root);
+  HubLinks.mount({
+    root, service:"music-ratings", kind, id, target, artist, relatedLabel:"관련 공연",
+    review:() => field, mark:() => mark("문서 연결"), save:() => save(),
+  });
+}
 function renderGuideSheet() {
   tintFrom("");
   el.sheetBody.innerHTML = `
@@ -1946,6 +2023,7 @@ function renderAlbumSheet() {
   bindScore(bigv, () => a.rating, (v) => applyAlbum(v, "big"));
   $("#clearRate").onclick = () => applyAlbum(null);
   if ($("#useAvg")) $("#useAvg").onclick = () => applyAlbum(trackAvg(a.id));
+  mountHubSheet("album", a.id, $("#albRev"), () => album(a.id), a.artist);
   $("#albRev").addEventListener("input", (e) => { a.review = e.target.value; save(); });
   $$(".aflag").forEach(b => b.onclick = () => { toggleFlag(a, b.dataset.f); render(); renderSheet(); });
   bindCredits();
@@ -2068,7 +2146,7 @@ function mergeTracks(a, ts) {
   for (const [i, t] of ts.entries()) {
     const prev = keep.get(akey(t.title));
     const nt = mkTrack(t, a.id, a.artist, i);
-    if (prev) { nt.id = prev.id; nt.rating = prev.rating; nt.review = prev.review; nt.ratedAt = prev.ratedAt; nt.added = prev.added; nt.ms = nt.ms || prev.ms; }
+    if (prev) { nt.id = prev.id; nt.rating = prev.rating; nt.review = prev.review; nt.ratedAt = prev.ratedAt; nt.added = prev.added; nt.ms = nt.ms || prev.ms; nt.appleId ||= prev.appleId; if (prev.hubRefs) nt.hubRefs = prev.hubRefs; }
     db.tracks.push(nt);
   }
   save(); render(); renderSheet();
@@ -2166,6 +2244,7 @@ function renderTrackSheet() {
   num.addEventListener("blur", () => { num.value = isNum(t.rating) ? fmt(t.rating) : ""; });
   bindScore(bigv, () => t.rating, (v) => apply(v, "big"));
   $("#clearRate").onclick = () => apply(null);
+  mountHubSheet("track", t.id, $("#trkRev"), () => track(t.id), "");
   $("#trkRev").addEventListener("input", (e) => { t.review = e.target.value; save(); });
   $$(".sflag").forEach(b => b.onclick = () => { toggleFlag(t, b.dataset.f); render(); renderSheet(); });
   bindCredits();
@@ -2266,6 +2345,7 @@ function renderArtistSheet() {
   rng.addEventListener("input", () => apply(r1(+rng.value)));
   bindScore(bigv, () => { const x = artistByKey(a.key); return isNum(x.own) ? x.own : null; }, (v) => apply(v));
   if ($("#clearOwn")) $("#clearOwn").onclick = () => { setArtistMeta(a.key, a.name, { rating: null }); save(); renderSheet(); };
+  mountHubSheet("artist", a.key, $("#artNote"), () => db.artists.find(item => primaryKey(item.key) === a.key) || artistMetaForHub(a), a.name);
   $("#artNote").addEventListener("input", (e) => { setArtistMeta(a.key, a.name, { note: e.target.value }); save(); });
   if ($("#alGo")) $("#alGo").onclick = () => {
     const k = $("#alPick").value;
@@ -2990,6 +3070,7 @@ function openCompare() {
 /* ==================== 추가 다이얼로그 ==================== */
 function openDlg() { document.body.classList.add("modal"); el.dlg.classList.add("show"); el.scrim.classList.add("show"); }
 function closeDlg() {
+  HubLinks.clearDialog();
   el.dlg.classList.remove("show");
   if (!ui.sheet) { el.scrim.classList.remove("show"); document.body.classList.remove("modal"); }
   ui.dlg = null;
@@ -3129,7 +3210,7 @@ async function addFromResult(r, btn) {
   lab.innerHTML = `<span class="spin"></span>`;
   if (r.kind === "song") {
     mark("곡 추가");
-    const t = mkTrack({ title: r.title, ms: r.ms, no: r.no, disc: r.disc, album: r.album }, null, r.artist, 0);
+    const t = mkTrack({ title: r.title, appleId:r.appleId, ms: r.ms, no: r.no, disc: r.disc, album: r.album }, null, r.artist, 0);
     db.tracks.push(t);
     save(); render();
     lab.textContent = "열기";
@@ -3819,7 +3900,11 @@ function openGHConfig() {
 $("#openAdd").onclick = openAdd;
 $("#sheetClose").onclick = closeSheet;
 $("#dlgClose").onclick = closeDlg;
-el.scrim.onclick = () => { closeDlg(); closeSheet(); };
+el.scrim.onclick = () => {
+  const hubDialog = !!el.dlgBody.querySelector('.hub-dialog');
+  closeDlg();
+  if (!hubDialog) closeSheet();
+};
 $("#q").addEventListener("input", (e) => { ui.q = e.target.value; render(); });
 $$("#topSeg button, .tabbar button").forEach(b => b.onclick = () => {
   ui.view = b.dataset.view;
@@ -3845,6 +3930,7 @@ el.menu.addEventListener("click", (e) => {
   else if (act === "sync") { if (ghOn()) pull(false); else openGHConfig(); }
   else if (act === "forcepull") forcePull();
   else if (act === "ghcfg") openGHConfig();
+  else if (act === "hubcfg") HubLinks.settings();
   else if (act === "guide") openSheet("guide");
   else if (act === "glass") { db.settings.glass = !db.settings.glass; applyTheme(); save(); if (!db.settings.glass) document.body.style.setProperty("--tint", "transparent"); }
   else if (act === "tidy") { db.settings.tidy = !db.settings.tidy; applyTheme(); save(); render(); if (ui.sheet) renderSheet(); }
@@ -3887,12 +3973,315 @@ document.addEventListener("visibilitychange", () => {
 });
 window.addEventListener("online", () => { if (ghOn()) pull(true); });
 
+// 페이지에는 연결 메타와 직접 선택한 문단만 저장한다.
+const HubLinks = (() => {
+  const defaultOrigin = 'https://hyungjin-macmini.tailc6f0b9.ts.net:8445';
+  const setting = 'hub_page_origin';
+  const timeout = 1500;
+  const date = new Intl.DateTimeFormat('ko-KR', {
+    year:'numeric', month:'numeric', day:'numeric', hour:'numeric', minute:'2-digit', timeZone:'Asia/Seoul',
+  });
+  const icons = {
+    plus:'M12 5v14M5 12h14', import:'M12 3v12m-4-4 4 4 4-4M5 16v5h14v-5',
+    link:'M10 13a4 4 0 0 0 6 1l4-4a4 4 0 0 0-6-6l-2 2m2 5a4 4 0 0 0-6-1l-4 4a4 4 0 0 0 6 6l2-2',
+    close:'m6 6 12 12M18 6 6 18', gear:'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2',
+    open:'M13 5h6v6m0-6-9 9m9 0v5H5V5h5', trash:'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 10v7m4-7v7',
+  };
+  const icon = key => '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="' + icons[key] + '"/></svg>';
+  const button = (label, glyph, disabled = false) => '<button type="button" class="btn icon ghost" aria-label="' + esc(label) + '" title="' + esc(label) + '"' + (disabled ? ' disabled' : '') + '>' + icon(glyph) + '</button>';
+  const origin = () => LS.get(setting) || defaultOrigin;
+  let parentOrigin = null, active = null, dialog = null;
+  const privateOrigin = value => {
+    try {
+      const url = new URL(value);
+      return url.protocol === 'https:' && url.hostname.endsWith('.ts.net') && !url.username && !url.password
+        && url.pathname === '/' && !url.search && !url.hash ? url.origin : null;
+    } catch { return null; }
+  };
+  addEventListener('message', event => {
+    if (parent === window || event.source !== parent || event.origin !== origin()) return;
+    if (event.data?.type === 'hub:hello' && event.data.v === 1) {
+      parentOrigin = event.origin;
+    }
+  });
+  async function request(route, params, signal) {
+    const query = new URLSearchParams();
+    for (const [name, value] of Object.entries(params)) {
+      for (const entry of Array.isArray(value) ? value : [value]) query.append(name, entry);
+    }
+    const cap = AbortSignal.timeout(timeout);
+    const controller = new AbortController();
+    const abort = () => controller.abort();
+    cap.addEventListener('abort', abort, {once:true});
+    signal?.addEventListener('abort', abort, {once:true});
+    try {
+      if (signal?.aborted) return null;
+      const response = await fetch(origin() + '/api/pages/' + route + '?' + query, {
+        credentials:'omit', cache:'no-store', redirect:'error', signal:controller.signal, referrerPolicy:'no-referrer',
+      });
+      return response.ok ? await response.json() : null;
+    } catch { return null; }
+    finally { cap.removeEventListener('abort', abort); signal?.removeEventListener('abort', abort); }
+  }
+
+  function format(value) {
+    const time = Date.parse(value);
+    return Number.isFinite(time) ? date.format(time) : '';
+  }
+  function cleanRef(value) {
+    if (typeof value?.path !== 'string' || typeof value?.title !== 'string' || !value.path || !value.title) return null;
+    const {path, title, folder, docKind, updatedAt, importedAt} = value;
+    return {path, title, folder, docKind, updatedAt, importedAt};
+  }
+  const refs = item => Array.isArray(item?.hubRefs) ? item.hubRefs.map(cleanRef).filter(Boolean) : [];
+  function saveRef(context, doc, imported = false) {
+    const target = context.target?.();
+    if (!target) return;
+    const all = refs(target);
+    const current = all.find(item => item.path === doc.path || item.path === doc.requestedPath);
+    const updated = cleanRef({...doc, importedAt: imported ? new Date().toISOString() : current?.importedAt});
+    target.hubRefs = [...all.filter(item => item !== current), updated];
+  }
+  const hubUrl = path => origin() + '/vault?' + new URLSearchParams({path});
+  const isAlive = context => active === context && context.root.isConnected;
+  function clearDialog() {
+    dialog?.abort();
+    dialog = null;
+    const privateBox = el.dlgBody.querySelector('.hub-dialog');
+    if (privateBox) privateBox.remove();
+  }
+  function beginDialog(title) {
+    clearDialog();
+    dialog = new AbortController();
+    el.dlgTitle.textContent = title;
+    const box = document.createElement('div');
+    box.className = 'hub-dialog';
+    el.dlg.className = 'dlg';
+    if (active?.root.isConnected) {
+      const accent = getComputedStyle(active.root).getPropertyValue('--accent').trim();
+      if (accent) box.style.setProperty('--accent', accent);
+    }
+    el.dlgBody.replaceChildren(box);
+    openDlg();
+    return { box, signal:dialog.signal };
+  }
+  async function settings() {
+    const { box } = beginDialog('허브 연결 설정');
+    box.innerHTML = '<form class="hub-controls"><input type="url" aria-label="허브 주소" placeholder="허브 주소" spellcheck="false"><button class="btn accent" type="submit">저장</button></form>';
+    const input = box.querySelector('input');
+    input.value = origin();
+    input.oninput = () => input.setCustomValidity('');
+    box.querySelector('form').onsubmit = event => {
+      event.preventDefault();
+      const value = input.value.trim() ? privateOrigin(input.value.trim()) : defaultOrigin;
+      if (!value) { input.setCustomValidity('Tailscale HTTPS 주소를 입력해 주세요.'); input.reportValidity(); return; }
+      LS.set(setting, value);
+      parentOrigin = null;
+      closeDlg();
+      if (active) refresh(active);
+    };
+    input.focus();
+  }
+  function titleRow(doc, preview = true, folder = preview) {
+    return '<span class="hub-copy"><strong>' + esc(doc.title) + '</strong>'
+      + '<small>' + [folder ? doc.folder : '', format(doc.updatedAt)].filter(Boolean).map(esc).join('　') + '</small>'
+      + (preview && doc.preview ? '<span class="hub-preview">' + esc(doc.preview) + '</span>' : '') + '</span>';
+  }
+  function node(html) {
+    const template = document.createElement('template');
+    template.innerHTML = html;
+    return template.content.firstElementChild;
+  }
+  function render(context) {
+    if (!isAlive(context)) return;
+    const {root, online, links = [], resolved = [], records = []} = context;
+    const local = refs(context.target?.());
+    const byPath = new Map(links.map(doc => [doc.path, {doc, live:true}]));
+    for (const ref of local) {
+      const matched = resolved.find(row => row.requestedPath === ref.path)?.document;
+      const doc = matched || ref;
+      byPath.set(doc.path, {...byPath.get(doc.path), doc:byPath.get(doc.path)?.doc || doc, stored:ref,
+        live: !!matched || !!byPath.get(doc.path)?.live});
+    }
+    const state = online ? '허브 연결됨' : '허브 연결 안 됨';
+    const head = node('<div class="hub-head"><h3>연결된 문서 <span class="hub-light' + (online ? ' online' : '') + '" role="img" aria-label="' + state + '" title="' + state + '"></span></h3><div></div></div>');
+    if (context.target) {
+      const add = node(button('문서 추가', 'plus', !online));
+      add.onclick = () => search(context, false);
+      head.lastElementChild.append(add);
+    }
+    if (context.review) {
+      const get = node(button('문서에서 가져오기', 'import', !online));
+      get.onclick = () => search(context, true);
+      head.lastElementChild.append(get);
+    }
+    const setup = node(button('허브 연결 설정', 'gear'));
+    setup.onclick = settings;
+    head.lastElementChild.append(setup);
+    root.replaceChildren(head);
+    for (const {doc, live, stored} of byPath.values()) {
+      const outdated = online && live && stored?.importedAt && Date.parse(doc.updatedAt) > Date.parse(stored.importedAt);
+      const row = node('<div class="hub-docrow">' + (online && live ? '<a>' + titleRow(doc) + '</a>' : titleRow(doc, false)) + '</div>');
+      const link = row.querySelector('a');
+      if (link) {
+        link.href = hubUrl(doc.path); link.target = '_blank'; link.rel = 'noopener noreferrer';
+        link.onclick = event => {
+          if (!parentOrigin || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+          event.preventDefault();
+          parent.postMessage({type:'hub:openVault', v:1, path:doc.path}, parentOrigin);
+        };
+      }
+      if (outdated) row.append(node('<span class="hub-light stale" role="img" aria-label="문서가 업데이트됨" title="문서가 업데이트됨"></span>'));
+      if (online && live && context.review) {
+        const get = node(button('문서에서 가져오기', 'import'));
+        get.onclick = () => excerpt(context, {...doc, requestedPath:stored?.path});
+        row.append(get);
+      }
+      if (stored) {
+        const remove = node(button('연결 삭제', 'trash'));
+        remove.onclick = () => {
+          const target = context.target?.();
+          if (!isAlive(context) || !target) return;
+          context.mark();
+          target.hubRefs = refs(target).filter(ref => ref.path !== stored.path);
+          context.save();
+          render(context);
+        };
+        row.append(remove);
+      }
+      root.append(row);
+    }
+    if (records.length) {
+      const section = node('<section class="hub-related"><h3>' + esc(context.relatedLabel) + '</h3></section>');
+      for (const record of records) {
+        const url = pageLink(record.url);
+        if (!url) continue;
+        const link = node('<a class="hub-related-row">' + icon('open') + '<strong>' + esc(record.title)
+          + '</strong><small>' + esc((record.meta || []).join('　')) + '</small></a>');
+        link.href = url; link.target = '_blank'; link.rel = 'noopener noreferrer';
+        section.append(link);
+      }
+      root.append(section);
+    }
+  }
+  function pageLink(raw) {
+    try {
+      const url = new URL(raw);
+      if (url.origin !== 'https://likelikelikeit.github.io' || url.username || url.password || url.search) return null;
+      if (!['/media-log/', '/music-ratings/'].includes(url.pathname)) return null;
+      return url.href;
+    } catch { return null; }
+  }
+  async function refresh(context) {
+    context.controller?.abort();
+    const controller = context.controller = new AbortController();
+    context.online = false; context.links = []; context.resolved = []; context.records = [];
+    render(context);
+    const signal = controller.signal;
+    const {service, kind, id, artist} = context;
+    const [result, related] = await Promise.all([
+      request('backlinks', {service, kind, id, path:refs(context.target?.()).map(ref => ref.path)}, signal),
+      artist ? request('related', {artist}, signal) : null,
+    ]);
+    if (signal.aborted || !isAlive(context)) return;
+    context.online = !!result;
+    context.links = result?.links;
+    context.resolved = result?.resolved;
+    context.records = result && related ? related[service === 'media-log' ? 'music' : 'concerts'] : [];
+    render(context);
+  }
+  async function search(context, importing) {
+    const {box, signal} = beginDialog(importing ? '문서에서 가져오기' : '문서 추가');
+    box.innerHTML = '<div class="hub-controls"><input type="search" aria-label="문서 검색" placeholder="문서 검색"><select aria-label="문서 종류"><option value="all">전체 문서</option><option value="diary">일기</option><option value="doc">일반 문서</option></select></div><div class="hub-results"></div>';
+    const input = box.querySelector('input'), kind = box.querySelector('select'), list = box.querySelector('.hub-results');
+    let sequence = 0, pending;
+    const run = async () => {
+      const order = ++sequence;
+      const result = await request('vault-search', {q:input.value, kind:kind.value}, signal);
+      if (signal.aborted || order !== sequence || !isAlive(context)) return;
+      list.replaceChildren();
+      for (const doc of result?.items ?? []) {
+        const row = node('<button type="button" class="hub-result">' + titleRow(doc) + '</button>');
+        row.onclick = () => {
+          if (!isAlive(context)) return;
+          if (importing) return excerpt(context, doc);
+          if (!context.target?.()) return;
+          context.mark(); saveRef(context, doc); context.save();
+          closeDlg(); refresh(context);
+        };
+        list.append(row);
+      }
+    };
+    input.oninput = () => { sequence++; clearTimeout(pending); pending = setTimeout(run, 180); };
+    kind.onchange = () => { clearTimeout(pending); run(); };
+    signal.addEventListener('abort', () => clearTimeout(pending), {once:true});
+    input.focus();
+    await run();
+  }
+  async function excerpt(context, doc) {
+    const {box, signal} = beginDialog('문서에서 가져오기');
+    box.setAttribute('aria-busy', 'true');
+    const found = await request('vault-excerpt', {path:doc.path}, signal);
+    if (signal.aborted || !isAlive(context)) return;
+    box.removeAttribute('aria-busy');
+    if (!found) return;
+    box.append(node(titleRow(found, false, true)));
+    const form = node('<form><div class="hub-parts"></div><div class="hub-controls"><select aria-label="가져오기 방식"><option value="append">이어서 추가</option><option value="replace">바꾸기</option></select><button class="btn accent" disabled>가져오기</button></div></form>');
+    const parts = form.querySelector('.hub-parts'), submit = form.querySelector('button');
+    const paragraphs = new Map();
+    for (const paragraph of found.paragraphs || []) {
+      const label = node('<label><input type="checkbox"><span></span></label>');
+      label.lastElementChild.textContent = paragraph.text;
+      paragraphs.set(label.firstElementChild, paragraph.text);
+      parts.append(label);
+    }
+    form.onchange = () => { submit.disabled = !parts.querySelector(':checked'); };
+    form.onsubmit = event => {
+      event.preventDefault();
+      if (!isAlive(context) || !context.target?.()) return;
+      const picked = [...paragraphs].filter(([check]) => check.checked).map(([,value]) => value).join('\n\n');
+      const field = context.review();
+      if (!field || !picked) return;
+      context.mark();
+      const append = form.querySelector('select').value === 'append';
+      field.value = append && field.value ? field.value.trimEnd() + '\n\n' + picked : picked;
+      saveRef(context, {...found, requestedPath:doc.requestedPath}, true);
+      field.dispatchEvent(new Event('input', {bubbles:true}));
+      context.save();
+      closeDlg(); refresh(context);
+    };
+    box.append(form);
+  }
+  function mount(context) {
+    active?.controller?.abort();
+    active = context;
+    refresh(context);
+  }
+  function unmount() {
+    active?.controller?.abort();
+    active = null;
+    clearDialog();
+  }
+  addEventListener('offline', () => {
+    if (dialog && el.dlgBody.querySelector('.hub-results, .hub-parts')) closeDlg();
+    if (active) refresh(active);
+  });
+  addEventListener('online', () => { if (active) refresh(active); });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { if (dialog && el.dlgBody.querySelector('.hub-results, .hub-parts')) closeDlg(); }
+    else if (active) refresh(active);
+  });
+  return {mount, unmount, settings, clearDialog};
+})();
+
+
 /* ==================== 시작 ==================== */
 (async function init() {
   applyTheme();
   await loadAll();
   applyTheme();
   render();
+  hubDeepLink();
   if (!storageOK) toast("이 브라우저에 저장할 수 없습니다. 시크릿 모드라면 일반 창에서 열어 주세요.");
   else if (!ghOn() && (db.albums.length || db.tracks.length)) setSave(statusText());
 })();
