@@ -67,7 +67,7 @@ async function read(env, refresh) {
   const url = `https://api.github.com/repos/${repo}/contents/${file.split('/').map(encodeURIComponent).join('/')}?ref=${encodeURIComponent(branch)}`;
   const response = await fetch(url, {headers: {Authorization:'Bearer ' + env.GITHUB_TOKEN,
     Accept:'application/vnd.github.raw+json', 'User-Agent':'music-library-hub'}, redirect:'error'});
-  if (!response.ok) throw new Error('data_unavailable');
+  if (!response.ok) throw new Error(`GitHub HTTP ${response.status}`);
   const data = prepare(await response.json());
   cache = {key, at:Date.now(), data};
   return data;
@@ -111,6 +111,6 @@ export default {
         return json({artistKey:artist, aliases, items:items.slice(0, limit)});
       }
       return json({items:matching.slice(0, limit)});
-    } catch { return json({error:'data_unavailable'}, 502); }
+    } catch (error) { console.error('음악 데이터 조회 실패:', error instanceof Error ? error.message : 'unknown'); return json({error:'data_unavailable'}, 502); }
   },
 };
