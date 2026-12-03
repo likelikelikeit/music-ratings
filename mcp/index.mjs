@@ -66,7 +66,7 @@ async function read(env, refresh) {
   if (!refresh && cache?.key === key && Date.now() - cache.at < 60_000) return cache.data;
   const url = `https://api.github.com/repos/${repo}/contents/${file.split('/').map(encodeURIComponent).join('/')}?ref=${encodeURIComponent(branch)}`;
   const response = await fetch(url, {headers: {Authorization:'Bearer ' + env.GITHUB_TOKEN,
-    Accept:'application/vnd.github.raw+json', 'User-Agent':'music-library-hub'}, redirect:'error'});
+    Accept:'application/vnd.github.raw+json', 'User-Agent':'music-library-hub'}, redirect:'manual'});
   if (!response.ok) throw new Error(`GitHub HTTP ${response.status}`);
   const data = prepare(await response.json());
   cache = {key, at:Date.now(), data};

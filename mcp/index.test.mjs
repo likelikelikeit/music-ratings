@@ -14,6 +14,7 @@ test('허브 음악 API의 인증, 기존 데이터, 별칭 및 Apple Music 역�
   t.mock.method(globalThis,'fetch',async (url, init) => {
     assert.equal(init.headers.Authorization,'Bearer example-test');
     assert.match(url,/music-data/);
+    assert.equal(init.redirect,'manual');
     return Response.json(data);
   });
   const env = {MCP_KEY:'example-key',GITHUB_TOKEN:'example-test'};
