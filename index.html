@@ -2943,6 +2943,7 @@ function catHTML(c, edit, warnPh) {
       <div><h3>${esc(c.name)}</h3><p class="cap">${ent} 부문 · 후보 ${noms.length}${c._ph ? ` · ${esc(c._ph)}` : ""}</p></div>
       ${edit ? `<div style="display:flex;gap:6px">
         <button class="btn awFill" data-cid="${c.id}">후보 자동 채우기</button>
+        <button class="btn awRename" data-cid="${c.id}">이름 수정</button>
         <button class="btn ghost del awDel" data-cid="${c.id}">삭제</button>
       </div>` : ""}
     </div>
@@ -2987,6 +2988,14 @@ function bindAwards(y, ph) {
     const c = cat(b.dataset.cid);
     mark("후보 채우기");
     fillNominees(c, y, ph);
+    save(); renderAwards();
+  });
+  $$(".awRename").forEach(b => b.onclick = () => {
+    const c = cat(b.dataset.cid);
+    const name = prompt("부문 이름", c.name);
+    if (name === null || !name.trim() || name.trim() === c.name) return;
+    mark("부문 이름 수정");
+    c.name = name.trim();
     save(); renderAwards();
   });
   $$(".awDel").forEach(b => b.onclick = () => {
