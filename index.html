@@ -1,3 +1,5 @@
+<!DOCTYPE html>
+<html lang="ko">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
@@ -673,7 +675,7 @@ const LS = {
 const GH_KEY = "music_gh_cfg";
 let gh = { token: "", repo: "", path: "data.json", branch: "main", sha: null, lastSync: 0 };
 const ghOn = () => !!(gh.token && gh.repo);
-let syncing = false, pushT = null;
+let syncing = false, pushT = null, ghDirty = false, saveSeq = 0;
 
 function loadGH() {
   try {
@@ -700,8 +702,8 @@ function statusText() {
 }
 
 /* ---------- GitHub Contents API ---------- */
-const ghURL = () => `https://api.github.com/repos/${gh.repo}/contents/${encodeURI(gh.path)}`;
-const ghHead = () => ({ Authorization: "Bearer " + gh.token, Accept: "application/vnd.github+json" });
+const ghURL = (cfg = gh) => `https://api.github.com/repos/${cfg.repo}/contents/${cfg.path.split("/").map(encodeURIComponent).join("/")}`;
+const ghHead = (cfg = gh) => ({ Authorization: "Bearer " + cfg.token, Accept: "application/vnd.github+json" });
 function b64encode(text) {
   const bytes = new TextEncoder().encode(text);
   let bin = "";
@@ -713,14 +715,21 @@ function b64decode(b64) {
   const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
   return new TextDecoder().decode(bytes);
 }
-async function ghFetch() {
-  const r = await fetch(`${ghURL()}?ref=${encodeURIComponent(gh.branch)}&_=${Date.now()}`, { headers: ghHead(), cache: "no-store" });
+async function ghFetch(cfg = gh) {
+  const r = await fetch(`${ghURL(cfg)}?ref=${encodeURIComponent(cfg.branch)}&_=${Date.now()}`, { headers: ghHead(cfg), cache: "no-store" });
   if (r.status === 404) return { missing: true };
   if (r.status === 401) throw new Error("토큰이 거부됐습니다 (401)");
   if (r.status === 403) throw new Error("권한이 없거나 호출 한도를 넘었습니다 (403)");
   if (!r.ok) throw new Error("저장소를 읽지 못했습니다 (" + r.status + ")");
   const j = await r.json();
-  return { sha: j.sha, data: JSON.parse(b64decode(j.content)) };
+  let content = j.content;
+  if (!content && j.sha) {
+    const br = await fetch(`https://api.github.com/repos/${cfg.repo}/git/blobs/${encodeURIComponent(j.sha)}`, { headers: ghHead(cfg), cache: "no-store" });
+    if (!br.ok) throw new Error("저장소 파일을 읽지 못했습니다 (" + br.status + ")");
+    const bj = await br.json();
+    content = bj.content;
+  }
+  return { sha: j.sha, data: JSON.parse(b64decode(content)) };
 }
 async function ghWrite(payload, message, sha) {
   const body = { message, content: b64encode(JSON.stringify(payload, null, 2)), branch: gh.branch };
@@ -758,6 +767,7 @@ async function loadAll() {
 /* ---------- 저장 ---------- */
 function save(immediate) {
   db.updatedAt = now();
+  saveSeq++;
   dropArtIdx();
   dirty = true;
   if (!LS.set(KEY, JSON.stringify(db))) {
@@ -768,6 +778,7 @@ function save(immediate) {
   dirty = false;
   storageOK = true;
   if (!ghOn()) { setSave(statusText()); return; }
+  ghDirty = true;
   setSave("변경됨 · 곧 올림");
   clearTimeout(pushT);
   if (immediate) push(); else pushT = setTimeout(push, 4000);
@@ -786,12 +797,13 @@ function shrinkWarn(remote) {
 }
 async function push(force) {
   if (!ghOn() || syncing) return;
+  clearTimeout(pushT);
   syncing = true;
+  const seq = saveSeq;
   setSave("동기화 중…");
   try {
     if (!force) {
-      let res = null;
-      try { res = await ghFetch(); } catch (e) { res = null; }
+      const res = await ghFetch();
       if (res && !res.missing) {
         gh.sha = res.sha;
         const w = shrinkWarn(res.data);
@@ -815,6 +827,7 @@ async function push(force) {
     }
     const sha = await ghWrite(db, `기록 갱신 · 앨범 ${db.albums.length} 곡 ${db.tracks.length}`, gh.sha);
     gh.sha = sha; gh.lastSync = now(); saveGH();
+    if (saveSeq === seq) ghDirty = false;
   } catch (e) {
     if (e.conflict && !force) {
       syncing = false;
@@ -827,16 +840,20 @@ async function push(force) {
     return;
   }
   syncing = false;
+  if (saveSeq !== seq) { push(); return; }
   setSave(statusText());
 }
 /* 저장소 내용을 이 기기에 그대로 반영한다. */
 function adopt(res) {
+  clearTimeout(pushT);
   mark("저장소 내용 받기");
   db = normalize(res.data);
   dropArtIdx();
   LS.set(KEY, JSON.stringify(db));
   gh.sha = res.sha; gh.lastSync = now(); saveGH();
+  ghDirty = false;
   syncing = false;
+  applyTheme();
   setSave(statusText());
   render();
   if (ui.sheet) renderSheet();
@@ -861,10 +878,13 @@ async function pull(quiet) {
     const empty = !db.albums.length && !db.tracks.length;
     if (rAt > lAt || empty) {
       if (!empty && !quiet) await maybeSnapshot(true);
+      clearTimeout(pushT);
       db = remote;
       LS.set(KEY, JSON.stringify(db));
       gh.lastSync = now(); saveGH();
+      ghDirty = false;
       syncing = false;
+      applyTheme();
       setSave(statusText());
       render();
       if (ui.sheet) renderSheet();
@@ -905,10 +925,13 @@ async function resolveConflict() {
     `어느 쪽이든 되돌리기 전에 복구 지점을 만들어 둡니다.`);
   await maybeSnapshot(true);
   if (keepMine) return "push";
+  clearTimeout(pushT);
   mark("원격 내용 받기");
   db = normalize(res.data);
   LS.set(KEY, JSON.stringify(db));
   gh.lastSync = now(); saveGH();
+  ghDirty = false;
+  applyTheme();
   setSave(statusText());
   render();
   if (ui.sheet) renderSheet();
@@ -954,6 +977,7 @@ function normalize(d) {
     version: 2, albums: [], tracks: [], artists: [], awards: [],
     settings: Object.assign({ theme: "auto", glass: true, country: "KR", bayes: true, tidy: true, doSplit: [], alias: {}, artistName: {} }, (d && d.settings) || {})
   };
+  if (d && d.updatedAt) out.updatedAt = d.updatedAt;
   if (!Array.isArray(out.settings.doSplit)) out.settings.doSplit = [];
   if (!out.settings.alias || typeof out.settings.alias !== "object") out.settings.alias = {};
   if (!out.settings.artistName || typeof out.settings.artistName !== "object") out.settings.artistName = {};
@@ -1100,14 +1124,17 @@ function artistList() {
   for (const e of map.values()) {
     const ar = e.albums.map(a => a.rating).filter(isNum);
     const tr = e.tracks.map(t => t.rating).filter(isNum);
-    const saved = db.artists.find(x => x.key === e.key);
+    const savedList = db.artists.filter(x => primaryKey(x.key) === e.key);
+    const exact = savedList.find(x => x.key === e.key);
+    const own = (exact && isNum(exact.rating)) ? exact.rating : (savedList.find(x => isNum(x.rating))?.rating ?? null);
+    const note = (exact && exact.note) || (savedList.find(x => x.note)?.note || "");
     const chosen = nameMap()[e.key];
     const name = chosen || e.names.get(e.key) || e.name;
     out.push({
       key: e.key, name, names: [...e.names.values()], albums: e.albums, tracks: e.tracks,
       albAvg: ar.length ? r1(mean(ar)) : null,
       trkAvg: tr.length ? r1(mean(tr)) : null,
-      nRated: tr.length, own: saved ? saved.rating : null, note: saved ? saved.note : ""
+      nRated: tr.length, own, note
     });
   }
   return out;
@@ -1136,8 +1163,10 @@ function artistHay(name) {
   return out;
 }
 function setArtistMeta(key, name, patch) {
-  let a = db.artists.find(x => x.key === key);
-  if (!a) { a = { id: uid("r"), key, name, rating: null, note: "" }; db.artists.push(a); }
+  const p = primaryKey(key);
+  let a = db.artists.find(x => x.key === p) || db.artists.find(x => primaryKey(x.key) === p);
+  if (!a) { a = { id: uid("r"), key: p, name, rating: null, note: "" }; db.artists.push(a); }
+  else a.key = p;
   Object.assign(a, patch);
 }
 
@@ -1181,13 +1210,13 @@ function bindScore(node, get, set, opts) {
     const v = clamp(r1(base + Math.round(dx / PX) / 10));
     if (v !== get()) { set(v, true); paintScore(node, v); }
   });
-  const end = () => {
+  const end = (e) => {
     if (!dragging) return;
     dragging = false;
     node.classList.remove("dragging");
-    if (pid !== null) { try { node.releasePointerCapture(pid); } catch (e) {} pid = null; }
+    if (pid !== null) { try { node.releasePointerCapture(pid); } catch (err) {} pid = null; }
     if (moved) { set(get(), false); }
-    else if (opts.tap) opts.tap();
+    else if (e.type === "pointerup" && opts.tap) opts.tap();
   };
   node.addEventListener("pointerup", end);
   node.addEventListener("pointercancel", end);
@@ -1212,7 +1241,9 @@ function inlineNumber(node, get, set) {
   inp.style.color = hue(get());
   node.appendChild(inp);
   inp.focus(); inp.select();
+  let cancelled = false;
   const commit = () => {
+    if (cancelled) return;
     const raw = inp.value.trim();
     if (raw === "") set(null, false);
     else {
@@ -1225,7 +1256,7 @@ function inlineNumber(node, get, set) {
   inp.addEventListener("blur", commit);
   inp.addEventListener("keydown", (e) => {
     if (e.key === "Enter") { e.preventDefault(); inp.blur(); }
-    if (e.key === "Escape") { e.preventDefault(); inp.value = ""; inp.remove(); paintScore(node, get()); }
+    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); cancelled = true; inp.remove(); paintScore(node, get()); }
   });
 }
 function paintRange(rng, v) {
@@ -1239,7 +1270,11 @@ function jsonp(url) {
   return new Promise((res, rej) => {
     const cb = "cb_" + Math.random().toString(36).slice(2);
     const s = document.createElement("script");
-    const timer = setTimeout(() => { cleanup(); rej(new Error("timeout")); }, 9000);
+    const timer = setTimeout(() => {
+      s.remove();
+      window[cb] = () => { delete window[cb]; };
+      rej(new Error("timeout"));
+    }, 9000);
     function cleanup() { clearTimeout(timer); delete window[cb]; s.remove(); }
     window[cb] = (d) => { cleanup(); res(d); };
     s.onerror = () => { cleanup(); rej(new Error("network")); };
@@ -1345,7 +1380,11 @@ const fmtDate = (s) => {
 /* 날짜를 모르는 앨범은 같은 해 안에서 맨 뒤로 (최신순 기준). */
 const sortKeyDate = (a) => a.date || (a.year ? a.year + "-00-00" : "");
 /* 기간 필터: 기준(발매/평가) × 연·월 */
-const ym = (ms) => ms ? new Date(ms).toISOString().slice(0, 7) : "";
+function localYMD(ms) {
+  const d = new Date(ms);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+const ym = (ms) => ms ? localYMD(ms).slice(0, 7) : "";
 function periodOf(x, basis, isAlbum) {
   if (basis === "rated") return ym(x.ratedAt);
   if (isAlbum) return (x.date || (x.year ? x.year + "-00" : "")).slice(0, 7);
@@ -1375,7 +1414,7 @@ function periodBarHTML() {
     </div>
     <select class="sel" id="pYear">
       <option value="all">전체 기간</option>
-      ${years.map(y => `<option value="${y}">${y}년</option>`).join("")}
+      ${years.map(y => `<option value="${esc(y)}">${esc(y)}년</option>`).join("")}
     </select>
     ${ui.pYear !== "all" ? `<select class="sel" id="pMonth">
       <option value="all">1~12월</option>
@@ -1642,7 +1681,7 @@ function renderAlbums() {
       <span class="count">${list.length}장${db.albums.length !== list.length ? ` / ${db.albums.length}장` : ""}${periodNote()}</span>
     </div>
     ${list.length ? `<div class="grid" id="grid">${list.map(a => `
-      <button class="card" data-id="${a.id}">
+      <button class="card" data-id="${esc(a.id)}">
         <div class="art">${artHTML(a)}${badgeHTML(a.rating)}</div>
         <div class="meta"><div class="t">${esc(dispT(a.title))}</div><div class="a">${esc(a.artist)}</div></div>
       </button>`).join("")}</div>`
@@ -1752,7 +1791,7 @@ function renderTracks() {
 function trackRowHTML(t, i) {
   const cov = coverOf(t);
   const alb = dispT(albumTitleOf(t));
-  return `<div class="lrow" data-id="${t.id}">
+  return `<div class="lrow" data-id="${esc(t.id)}">
     <span class="idx">${i + 1}</span>
     <span class="main">
       ${cov ? `<img class="mini" src="${esc(cov)}" alt="" loading="lazy">` : `<span class="mini" style="background:${fauxCover(alb, t.artist)}"></span>`}
@@ -1853,8 +1892,10 @@ function closeSheet() {
   }
   ui.sheet = null;
   el.sheet.classList.remove("show");
-  if (!el.dlg.classList.contains("show")) document.body.classList.remove("modal");
-  el.scrim.classList.remove("show");
+  if (!el.dlg.classList.contains("show")) {
+    document.body.classList.remove("modal");
+    el.scrim.classList.remove("show");
+  }
   document.body.style.setProperty("--tint", "transparent");
 }
 function renderSheet() {
@@ -2038,10 +2079,17 @@ function renderAlbumSheet() {
   $("#refetch").onclick = () => refetchTracks(a);
   bindNomAdd("album", a.id);
   if ($("#getDate")) $("#getDate").onclick = async () => {
-    $("#dHint").innerHTML = `<span class="spin"></span> 가져오는 중…`;
+    const dh0 = $("#dHint");
+    if (dh0) dh0.innerHTML = `<span class="spin"></span> 가져오는 중…`;
     const m = await fetchAlbumMeta(a.appleId, db.settings.country);
-    if (m && m.date) { a.date = m.date; if (!a.year) a.year = m.year; save(); renderSheet(); toast("발매일을 채웠습니다"); }
-    else $("#dHint").textContent = "발매일을 찾지 못했습니다";
+    if (m && m.date) {
+      a.date = m.date; if (!a.year) a.year = m.year; save();
+      if (ui.sheet && ui.sheet.kind === "album" && ui.sheet.id === a.id) renderSheet();
+      toast("발매일을 채웠습니다");
+    } else {
+      const dh = $("#dHint");
+      if (dh) dh.textContent = "발매일을 찾지 못했습니다";
+    }
   };
   $("#editMeta").onclick = () => openManual(a);
   $("#delAlbum").onclick = () => {
@@ -2055,13 +2103,13 @@ function renderAlbumSheet() {
 }
 function albTrackHTML(t) {
   const open = ui.openTrack === t.id;
-  return `<div class="trow ${open ? "open" : ""}" data-id="${t.id}">
+  return `<div class="trow ${open ? "open" : ""}" data-id="${esc(t.id)}">
       <span class="no">${t.no}</span>
       <span class="tt">${esc(t.title)}${isTitleTrack(t) ? ` <span class="ttag">타이틀</span>` : ""}${flagTags(t)}</span>
       <span class="dur">${dur(t.ms)}</span>
       ${scoreHTML(t.rating)}
     </div>
-    ${open ? `<div class="tedit" data-for="${t.id}">
+    ${open ? `<div class="tedit" data-for="${esc(t.id)}">
       <div class="line">
         <div class="rangewrap"><input type="range" class="trng" min="0" max="10" step="0.1" value="${t.rating ?? 0}"></div>
         <button class="btn ghost tclear">지우기</button>
@@ -2082,11 +2130,11 @@ function bindAlbumTracks(a) {
       { tap: () => { ui.openTrack = ui.openTrack === t.id ? null : t.id; renderSheet(); } });
     $(".tt", row).onclick = () => { ui.openTrack = ui.openTrack === t.id ? null : t.id; renderSheet(); };
   });
-  const box = $(`.tedit[data-for="${ui.openTrack}"]`);
+  const box = ui.openTrack ? $(`.tedit[data-for="${CSS.escape(ui.openTrack)}"]`) : null;
   if (!box) return;
   const t = track(ui.openTrack);
   if (!t) return;
-  const rng = $(".trng", box), sc = $(`.trow[data-id="${t.id}"] .score`);
+  const rng = $(".trng", box), sc = $(`.trow[data-id="${CSS.escape(t.id)}"] .score`);
   paintRange(rng, t.rating);
   const set = (v) => { rateTrack(t, v); paintRange(rng, v); if (sc) paintScore(sc, v); syncAvgBtn(a); };
   rng.addEventListener("input", () => set(r1(+rng.value)));
@@ -2124,16 +2172,22 @@ async function refetchTracks(a) {
   } catch (e) {
     const h = $("#tHint");
     if (!h) return;
+    if (!window.storage) {
+      h.textContent = "수록곡을 가져오지 못했습니다. 잠시 뒤 다시 시도해 주세요.";
+      return;
+    }
     h.innerHTML = `애플 음악 조회가 막혀 있습니다. <button class="btn" id="tViaClaude" style="margin-left:6px">Claude로 가져오기</button>`;
     $("#tViaClaude").onclick = async () => {
-      $("#tHint").innerHTML = `<span class="spin"></span> Claude가 찾는 중…`;
+      const h0 = $("#tHint");
+      if (h0) h0.innerHTML = `<span class="spin"></span> Claude가 찾는 중…`;
       try {
         const ts = await claudeTracks(a.title, a.artist);
-        if (!ts.length) { $("#tHint").textContent = "수록곡을 찾지 못했습니다"; return; }
+        if (!ts.length) { const h1 = $("#tHint"); if (h1) h1.textContent = "수록곡을 찾지 못했습니다"; return; }
         mergeTracks(a, ts);
         toast(`수록곡 ${ts.length}곡을 불러왔습니다`);
       } catch (err) {
-        $("#tHint").textContent = "Claude 조회도 실패했습니다: " + err.message;
+        const h1 = $("#tHint");
+        if (h1) h1.textContent = "Claude 조회도 실패했습니다: " + err.message;
       }
     };
   }
@@ -2141,12 +2195,24 @@ async function refetchTracks(a) {
 /* 이미 매긴 점수와 메모는 곡 제목으로 맞춰서 그대로 살린다. */
 function mergeTracks(a, ts) {
   mark("수록곡 갱신");
-  const keep = new Map(albumTracks(a.id).map(t => [akey(t.title), t]));
+  const keep = new Map();
+  for (const t of albumTracks(a.id)) {
+    const k = akey(t.title);
+    if (!keep.has(k)) keep.set(k, []);
+    keep.get(k).push(t);
+  }
   db.tracks = db.tracks.filter(t => t.albumId !== a.id);
   for (const [i, t] of ts.entries()) {
-    const prev = keep.get(akey(t.title));
+    const list = keep.get(akey(t.title));
+    const prev = list && list.length ? list.shift() : null;
     const nt = mkTrack(t, a.id, a.artist, i);
-    if (prev) { nt.id = prev.id; nt.rating = prev.rating; nt.review = prev.review; nt.ratedAt = prev.ratedAt; nt.added = prev.added; nt.ms = nt.ms || prev.ms; nt.appleId ||= prev.appleId; if (prev.hubRefs) nt.hubRefs = prev.hubRefs; }
+    if (prev) {
+      nt.id = prev.id; nt.rating = prev.rating; nt.review = prev.review;
+      nt.ratedAt = prev.ratedAt; nt.added = prev.added; nt.ms = nt.ms || prev.ms;
+      nt.appleId ||= prev.appleId;
+      if (Array.isArray(prev.flags)) nt.flags = prev.flags.slice();
+      if (prev.hubRefs) nt.hubRefs = prev.hubRefs;
+    }
     db.tracks.push(nt);
   }
   save(); render(); renderSheet();
@@ -2203,7 +2269,7 @@ function renderTrackSheet() {
 
     ${a ? `<div class="sec">
       <h3>같은 앨범 · ${esc(dispT(a.title))}</h3>
-      <div class="tracks">${sibs.map(s => `<div class="lrow" data-id="${s.id}" style="grid-template-columns:26px 1fr auto">
+      <div class="tracks">${sibs.map(s => `<div class="lrow" data-id="${esc(s.id)}" style="grid-template-columns:26px 1fr auto">
         <span class="idx">${s.no}</span>
         <span class="tt" style="${s.id === t.id ? "font-weight:640" : ""}">${esc(s.title)}</span>
         ${scoreHTML(s.rating, { inert: true })}
@@ -2310,7 +2376,7 @@ function renderArtistSheet() {
     <div class="sec">
       <h3>디스코그래피</h3>
       <div class="discog">${albs.map(x => `
-        <button class="card" data-aid="${x.id}">
+        <button class="card" data-aid="${esc(x.id)}">
           <div class="art">${artHTML(x)}${badgeHTML(x.rating)}</div>
           <div class="meta"><div class="t">${esc(dispT(x.title))}</div><div class="dyear">${esc(x.date ? x.date.slice(0, 7).replace("-", ". ") : (x.year || ""))}</div></div>
         </button>`).join("") || `<p class="hint">등록된 앨범이 없습니다.</p>`}</div>
@@ -2319,7 +2385,7 @@ function renderArtistSheet() {
     ${rated.length ? `<div class="sec">
       <h3>이 아티스트 곡 순위</h3>
       <div class="ranklist">${rated.slice(0, 15).map((t, i) => `
-        <div class="rank" data-tid="${t.id}"><span class="i">${i + 1}</span>
+        <div class="rank" data-tid="${esc(t.id)}"><span class="i">${i + 1}</span>
           <span class="n">${esc(t.title)} <small>${esc(albumTitleOf(t))}</small></span>
           <span class="sc" style="color:${hue(t.rating)}">${fmt(t.rating)}</span></div>`).join("")}</div>
     </div>` : ""}
@@ -2432,6 +2498,8 @@ function aliasSecHTML(a) {
   </div>`;
 }
 function mergeArtists(fromKey, intoKey, intoName) {
+  fromKey = primaryKey(fromKey);
+  intoKey = primaryKey(intoKey);
   if (!fromKey || fromKey === intoKey) return;
   mark("아티스트 이름 합치기");
   const m = aliasMap();
@@ -2439,6 +2507,22 @@ function mergeArtists(fromKey, intoKey, intoName) {
   for (const k of Object.keys(m)) if (primaryKey(k) === fromKey) m[k] = intoKey;
   m[fromKey] = intoKey;
   if (intoName) nameMap()[intoKey] = intoName;
+  const fromRec = db.artists.find(x => x.key === fromKey);
+  const intoRec = db.artists.find(x => x.key === intoKey);
+  if (fromRec) {
+    if (intoRec) {
+      if (!isNum(intoRec.rating) && isNum(fromRec.rating)) intoRec.rating = fromRec.rating;
+      if (!intoRec.note && fromRec.note) intoRec.note = fromRec.note;
+      if (Array.isArray(fromRec.hubRefs) && fromRec.hubRefs.length) {
+        const have = new Set((intoRec.hubRefs || []).map(r => r.path));
+        intoRec.hubRefs = [...(intoRec.hubRefs || []), ...fromRec.hubRefs.filter(r => !have.has(r.path))];
+      }
+      db.artists = db.artists.filter(x => x !== fromRec);
+    } else {
+      fromRec.key = intoKey;
+      if (intoName) fromRec.name = intoName;
+    }
+  }
   save(); render();
   openSheet("artist", intoKey);
 }
@@ -2494,7 +2578,7 @@ function lineSVG(points, opt) {
   const px = (x) => pad + ((x - x0) / (x1 - x0 || 1)) * (W - pad - 12);
   const py = (y) => (H - bot) - ((y - y0) / (y1 - y0 || 1)) * (H - bot - 12);
   const d = points.map((p, i) => (i ? "L" : "M") + px(p.x).toFixed(1) + " " + py(p.y).toFixed(1)).join(" ");
-  const dots = points.map(p => `<circle cx="${px(p.x).toFixed(1)}" cy="${py(p.y).toFixed(1)}" r="3.4" fill="${hue(p.y)}"><title>${p.label} · ${fmt(p.y)}</title></circle>`).join("");
+  const dots = points.map(p => `<circle cx="${px(p.x).toFixed(1)}" cy="${py(p.y).toFixed(1)}" r="3.4" fill="${hue(p.y)}"><title>${esc(p.label)} · ${fmt(p.y)}</title></circle>`).join("");
   const grid = [y0, (y0 + y1) / 2, y1].map(v => `<line class="gl" x1="${pad}" x2="${W - 12}" y1="${py(v)}" y2="${py(v)}" stroke-width=".7"/><text x="4" y="${py(v) + 3}">${fmt(v)}</text>`).join("");
   const labs = points.filter((p, i) => i === 0 || i === points.length - 1 || i === Math.floor(points.length / 2))
     .map(p => `<text x="${px(p.x)}" y="${H - 6}" text-anchor="middle">${esc(p.label)}</text>`).join("");
@@ -2670,14 +2754,14 @@ function renderStats() {
       <div class="panel">
         <h3>최고의 곡</h3><p class="cap">전체 ${T.length}곡 중</p>
         <div class="ranklist">${topT.map((t, i) => `
-          <div class="rank" data-tid="${t.id}"><span class="i">${i + 1}</span>
+          <div class="rank" data-tid="${esc(t.id)}"><span class="i">${i + 1}</span>
             <span class="n">${esc(t.title)} <small>${esc(t.artist)}</small></span>
             <span class="sc" style="color:${hue(t.rating)}">${fmt(t.rating)}</span></div>`).join("") || `<p class="hint">아직 없습니다.</p>`}</div>
       </div>
       <div class="panel">
         <h3>최고의 앨범</h3><p class="cap">전체 ${A.length}장 중</p>
         <div class="ranklist">${topA.map((a, i) => `
-          <div class="rank" data-aid="${a.id}"><span class="i">${i + 1}</span>
+          <div class="rank" data-aid="${esc(a.id)}"><span class="i">${i + 1}</span>
             <span class="n">${esc(dispT(a.title))} <small>${esc(a.artist)}</small></span>
             <span class="sc" style="color:${hue(a.rating)}">${fmt(a.rating)}</span></div>`).join("") || `<p class="hint">아직 없습니다.</p>`}</div>
       </div>
@@ -2689,14 +2773,14 @@ function renderStats() {
         <p class="cap">점선 위쪽은 곡 평균보다 앨범을 낮게 준 경우, 아래쪽은 앨범을 후하게 준 경우입니다.</p>
         ${scatterSVG(gap)}
         ${gapSorted.length ? `<div class="ranklist" style="margin-top:10px">${gapSorted.map(g => `
-          <div class="rank" data-aid="${g.id}"><span class="i"></span>
+          <div class="rank" data-aid="${esc(g.id)}"><span class="i"></span>
             <span class="n">${esc(dispT(g.label))}</span>
             <span class="sc" style="color:${g.d > 0 ? hue(8.5) : hue(3)}">${g.d > 0 ? "+" : ""}${fmt(g.d)}</span></div>`).join("")}</div>` : ""}
       </div>
       <div class="panel">
         <h3>기복이 큰 앨범</h3><p class="cap">수록곡 점수의 표준편차가 큰 순서 (4곡 이상 평가한 앨범)</p>
         <div class="ranklist">${spread.map((s, i) => `
-          <div class="rank" data-aid="${s.id}"><span class="i">${i + 1}</span>
+          <div class="rank" data-aid="${esc(s.id)}"><span class="i">${i + 1}</span>
             <span class="n">${esc(dispT(s.title))} <small>${esc(s.artist)}</small></span>
             <span class="sc">±${fmt(s.s)}</span></div>`).join("") || `<p class="hint">한 앨범에서 4곡 이상 평가하면 나타납니다.</p>`}</div>
         <h3 style="margin-top:22px">최근 60일 평가</h3>
@@ -2826,7 +2910,7 @@ function catOptions(entity) {
   const opts = [];
   for (const aw of db.awards.slice().sort((a, b) => b.year.localeCompare(a.year) || a.phase.localeCompare(b.phase)))
     for (const c of aw.cats) if (c.entity === entity)
-      opts.push(`<option value="${aw.year}|${aw.phase}|${c.id}">${esc(aw.year)} ${esc(phaseOf(aw.phase).label)} · ${esc(c.name)}</option>`);
+      opts.push(`<option value="${esc(aw.year)}|${esc(aw.phase)}|${esc(c.id)}">${esc(aw.year)} ${esc(phaseOf(aw.phase).label)} · ${esc(c.name)}</option>`);
   return opts.length ? opts.join("") : `<option value="">만들어 둔 부문이 없습니다</option>`;
 }
 function bindNomAdd(type, id) {
@@ -2857,14 +2941,14 @@ function renderAwards() {
   el.wrap.innerHTML = `
     <div class="toolbar">
       <select class="sel" id="awYear">
-        ${years.map(v => `<option value="${v}">${v}년</option>`).join("")}
-        ${years.includes(y) ? "" : `<option value="${y}" selected>${y}년</option>`}
+        ${years.map(v => `<option value="${esc(v)}">${esc(v)}년</option>`).join("")}
+        ${years.includes(y) ? "" : `<option value="${esc(y)}" selected>${esc(y)}년</option>`}
       </select>
       <div class="seg sm" id="awPhase">
         ${PHASES.map(p => `<button data-p="${p.id}">${p.label}</button>`).join("")}
       </div>
       <button class="btn ${edit ? "primary" : ""}" id="awEdit">${edit ? "편집 끝내기" : "편집"}</button>
-      ${aw && aw.cats.length ? `<span class="count">${aw.cats.filter(c => c.winner).length}/${aw.cats.length} 부문 결정</span>` : ""}
+      ${aw && aw.cats.length ? `<span class="count">${aw.cats.filter(c => c.winner && nomInfo(c.winner)).length}/${aw.cats.length} 부문 결정</span>` : ""}
     </div>
 
     <div class="awhead">
@@ -2930,7 +3014,7 @@ function otherPhasesHTML(y, ph) {
   if (!others.length) return "";
   return `<div class="awjumps">${others.map(p => {
     const aw = awardOf(y, p.id);
-    const done = aw.cats.filter(c => c.winner).length;
+    const done = aw.cats.filter(c => c.winner && nomInfo(c.winner)).length;
     return `<button class="mark awJump" data-p="${p.id}">${p.label} ${done ? `· ${done}부문` : ""}</button>`;
   }).join("")}</div>`;
 }
@@ -2938,13 +3022,13 @@ function catHTML(c, edit, warnPh) {
   const win = c.winner ? nomInfo(c.winner) : null;
   const noms = c.nominees.map(n => ({ n, i: nomInfo(n) })).filter(x => x.i);
   const ent = c.entity === "album" ? "앨범" : c.entity === "artist" ? "아티스트" : "곡";
-  return `<div class="panel awcat" data-cid="${c.id}">
+  return `<div class="panel awcat" data-cid="${esc(c.id)}">
     <div class="panel-head">
       <div><h3>${esc(c.name)}</h3><p class="cap">${ent} 부문 · 후보 ${noms.length}${c._ph ? ` · ${esc(c._ph)}` : ""}</p></div>
       ${edit ? `<div style="display:flex;gap:6px">
-        <button class="btn awFill" data-cid="${c.id}">후보 자동 채우기</button>
-        <button class="btn awRename" data-cid="${c.id}">이름 수정</button>
-        <button class="btn ghost del awDel" data-cid="${c.id}">삭제</button>
+        <button class="btn awFill" data-cid="${esc(c.id)}">후보 자동 채우기</button>
+        <button class="btn awRename" data-cid="${esc(c.id)}">이름 수정</button>
+        <button class="btn ghost del awDel" data-cid="${esc(c.id)}">삭제</button>
       </div>` : ""}
     </div>
 
@@ -2960,7 +3044,7 @@ function catHTML(c, edit, warnPh) {
 
     ${noms.length ? `<div class="noms">${noms.map(({ n, i }) => {
       const isWin = c.winner && c.winner.type === n.type && c.winner.id === n.id;
-      return `<div class="nom ${isWin ? "won" : ""}" data-cid="${c.id}" data-nt="${n.type}" data-ni="${esc(n.id)}">
+      return `<div class="nom ${isWin ? "won" : ""}" data-cid="${esc(c.id)}" data-nt="${esc(n.type)}" data-ni="${esc(n.id)}">
         <span class="nomMain">
           ${i.cover ? `<img src="${esc(i.cover)}" alt="" loading="lazy">` : `<span class="ph" style="background:${fauxCover(i.title, i.sub)}"></span>`}
           <span style="min-width:0">
@@ -2969,14 +3053,14 @@ function catHTML(c, edit, warnPh) {
           </span>
         </span>
         ${scoreHTML(i.rating, { inert: true })}
-        ${edit ? `<button class="mark awWin" data-cid="${c.id}" data-nt="${n.type}" data-ni="${esc(n.id)}">${isWin ? "수상 취소" : "수상"}</button>
-        <button class="mark awRm" data-cid="${c.id}" data-nt="${n.type}" data-ni="${esc(n.id)}">빼기</button>` : ""}
+        ${edit ? `<button class="mark awWin" data-cid="${esc(c.id)}" data-nt="${esc(n.type)}" data-ni="${esc(n.id)}">${isWin ? "수상 취소" : "수상"}</button>
+        <button class="mark awRm" data-cid="${esc(c.id)}" data-nt="${esc(n.type)}" data-ni="${esc(n.id)}">빼기</button>` : ""}
       </div>`;
     }).join("")}</div>` : `<p class="hint">후보가 없습니다${edit ? " — 자동 채우기를 누르거나, 앨범·곡 화면에서 추가하세요" : ""}.</p>`}
 
     ${warnPh && noms.some(x => monthUnknown(x.n)) ? `<p class="hint" style="margin:10px 0 0;color:#c2683c">
       발매 월을 모르는 항목이 섞여 있습니다 — 상·하반기 양쪽 후보에 오릅니다. 앨범에서 발매일을 채우면 정확해집니다.</p>` : ""}
-    ${edit ? `<input class="awNote" data-cid="${c.id}" placeholder="한 줄 심사평 (선택)" value="${esc(c.note)}">`
+    ${edit ? `<input class="awNote" data-cid="${esc(c.id)}" placeholder="한 줄 심사평 (선택)" value="${esc(c.note)}">`
       : c.note ? `<p class="awNoteView">${esc(c.note)}</p>` : ""}
   </div>`;
 }
@@ -3154,20 +3238,24 @@ function bindResults() {
       const fresh = extra.filter(r => !have.has(r.appleId));
       s.results = s.results.concat(fresh);
       s.derived = true;
-      $("#sHint").textContent = fresh.length ? `곡 검색을 통해 앨범 ${fresh.length}장을 더 찾았습니다.` : "곡 검색으로도 더 찾지 못했습니다.";
+      const sh = $("#sHint");
+      if (sh) sh.textContent = fresh.length ? `곡 검색을 통해 앨범 ${fresh.length}장을 더 찾았습니다.` : "곡 검색으로도 더 찾지 못했습니다.";
     } catch (e) {
-      $("#sHint").textContent = "곡 검색도 실패했습니다.";
+      const sh = $("#sHint");
+      if (sh) sh.textContent = "곡 검색도 실패했습니다.";
     }
-    $("#resWrap").innerHTML = resultsHTML();
-    bindResults();
+    const rw = $("#resWrap");
+    if (rw) { rw.innerHTML = resultsHTML(); bindResults(); }
   };
 }
 async function doSearch() {
   const s = addState;
-  const term = ($("#sq").value || "").trim();
+  const sq = $("#sq");
+  const term = ((sq && sq.value) || "").trim();
   if (!term) return;
   s.busy = true; s.err = ""; s.results = []; s.derived = false; s.term = term;
-  $("#sHint").innerHTML = `<span class="spin"></span> 찾는 중…`;
+  const sh0 = $("#sHint");
+  if (sh0) sh0.innerHTML = `<span class="spin"></span> 찾는 중…`;
   try {
     if (s.tab === "song") {
       s.results = await searchSongs(term, db.settings.country);
@@ -3191,44 +3279,57 @@ async function doSearch() {
     s.err = "";
   }
   s.busy = false;
-  $("#sHint").innerHTML = !itunesBlocked ? esc(s.err)
-    : (window.storage
-      ? `애플 음악 검색이 이 화면에서 차단돼 있습니다. <button class="btn" id="viaClaude" style="margin-left:6px">Claude로 찾기</button>
-         <span class="hint" style="display:block;margin-top:6px">사용량이 조금 소모됩니다.</span>`
-      : "검색에 실패했습니다" + (s.errDetail ? ` — ${esc(s.errDetail)}` : "") + ". 잠시 뒤 다시 시도하거나 직접 입력으로 넣어 주세요.");
+  const sh = $("#sHint");
+  if (sh) {
+    sh.innerHTML = !itunesBlocked ? esc(s.err)
+      : (window.storage
+        ? `애플 음악 검색이 이 화면에서 차단돼 있습니다. <button class="btn" id="viaClaude" style="margin-left:6px">Claude로 찾기</button>
+           <span class="hint" style="display:block;margin-top:6px">사용량이 조금 소모됩니다.</span>`
+        : "검색에 실패했습니다" + (s.errDetail ? ` — ${esc(s.errDetail)}` : "") + ". 잠시 뒤 다시 시도하거나 직접 입력으로 넣어 주세요.");
+  }
   const vc = $("#viaClaude");
   if (vc) vc.onclick = () => claudeSearch(term);
-  $("#resWrap").innerHTML = resultsHTML();
-  bindResults();
+  const rw = $("#resWrap");
+  if (rw) { rw.innerHTML = resultsHTML(); bindResults(); }
 }
 async function claudeSearch(term) {
   const s = addState;
-  $("#sHint").innerHTML = `<span class="spin"></span> Claude가 찾는 중… (몇 초 걸립니다)`;
+  const sh0 = $("#sHint");
+  if (sh0) sh0.innerHTML = `<span class="spin"></span> Claude가 찾는 중… (몇 초 걸립니다)`;
   try {
     s.results = s.tab === "song" ? await claudeSearchSongs(term) : await claudeSearchAlbums(term);
-    $("#sHint").textContent = s.results.length ? "Claude가 찾은 결과입니다. 정보가 틀리면 추가한 뒤 수정하세요." : "찾지 못했습니다";
+    const sh = $("#sHint");
+    if (sh) sh.textContent = s.results.length ? "Claude가 찾은 결과입니다. 정보가 틀리면 추가한 뒤 수정하세요." : "찾지 못했습니다";
   } catch (e) {
     s.results = [];
-    $("#sHint").textContent = "Claude 조회도 실패했습니다: " + e.message + " — 직접 입력으로 넣어 주세요.";
+    const sh = $("#sHint");
+    if (sh) sh.textContent = "Claude 조회도 실패했습니다: " + e.message + " — 직접 입력으로 넣어 주세요.";
   }
-  $("#resWrap").innerHTML = resultsHTML();
-  bindResults();
+  const rw = $("#resWrap");
+  if (rw) { rw.innerHTML = resultsHTML(); bindResults(); }
 }
 async function addFromResult(r, btn) {
+  if (btn.disabled) return;
+  btn.disabled = true;
   const lab = $(".add", btn);
-  lab.innerHTML = `<span class="spin"></span>`;
+  if (lab) lab.innerHTML = `<span class="spin"></span>`;
   if (r.kind === "song") {
     mark("곡 추가");
     const t = mkTrack({ title: r.title, appleId:r.appleId, ms: r.ms, no: r.no, disc: r.disc, album: r.album }, null, r.artist, 0);
     db.tracks.push(t);
     save(); render();
-    lab.textContent = "열기";
+    btn.disabled = false;
+    if (lab) lab.textContent = "열기";
     btn.onclick = () => { closeDlg(); openSheet("track", t.id); };
     toast(`${r.title} 추가 — 계속 검색해서 더 담을 수 있습니다`);
     return;
   }
   const dup = db.albums.find(a => akey(a.title) === akey(r.title) && a.artistKey === akey(r.artist));
-  if (dup && !confirm(`"${r.title}"은(는) 이미 있습니다. 그래도 추가할까요?`)) { lab.textContent = "추가"; return; }
+  if (dup && !confirm(`"${r.title}"은(는) 이미 있습니다. 그래도 추가할까요?`)) {
+    btn.disabled = false;
+    if (lab) lab.textContent = "추가";
+    return;
+  }
   mark("앨범 추가");
   const a = {
     id: uid("a"), title: r.title, artist: r.artist, artistKey: akey(r.artist),
@@ -3247,7 +3348,8 @@ async function addFromResult(r, btn) {
     msg += " · 수록곡 조회 실패, 앨범에서 다시 가져오세요";
   }
   save(); render();
-  lab.textContent = "열기";
+  btn.disabled = false;
+  if (lab) lab.textContent = "열기";
   btn.onclick = () => { closeDlg(); openSheet("album", a.id); };
   toast(msg + " — 계속 검색해서 더 담을 수 있습니다");
 }
@@ -3300,8 +3402,8 @@ function artistAlbumsHTML() {
 function bindArtistTab() {
   const s = addState;
   const inp = $("#aq");
-  inp.addEventListener("keydown", (e) => { if (e.key === "Enter") findArtists(); });
-  $("#aGo").onclick = findArtists;
+  if (inp) inp.onkeydown = (e) => { if (e.key === "Enter") findArtists(); };
+  if ($("#aGo")) $("#aGo").onclick = findArtists;
   if ($("#aBack")) $("#aBack").onclick = () => { s.picked = null; s.albums = null; s.sel = new Set(); renderAdd(); };
   $$("#aOut .rescard[data-ai]").forEach(b => b.onclick = () => loadDiscography(s.artists[+b.dataset.ai]));
   bindArtistTab2();
@@ -3325,37 +3427,44 @@ function bindArtistTab2() {
 }
 async function findArtists() {
   const s = addState;
-  s.aterm = ($("#aq").value || "").trim();
+  const aq = $("#aq");
+  s.aterm = ((aq && aq.value) || "").trim();
   if (!s.aterm) return;
   s.picked = null; s.albums = null; s.sel = new Set();
-  $("#aHint").innerHTML = `<span class="spin"></span> 찾는 중…`;
+  const ah0 = $("#aHint");
+  if (ah0) ah0.innerHTML = `<span class="spin"></span> 찾는 중…`;
   try {
     s.artists = await searchArtists(s.aterm, db.settings.country);
-    $("#aHint").textContent = s.artists.length ? "" : "아티스트를 찾지 못했습니다";
+    const ah = $("#aHint");
+    if (ah) ah.textContent = s.artists.length ? "" : "아티스트를 찾지 못했습니다";
     if (s.artists.length === 1) return loadDiscography(s.artists[0]);
   } catch (e) {
     s.artists = [];
-    $("#aHint").textContent = "검색 실패 — " + e.message;
+    const ah = $("#aHint");
+    if (ah) ah.textContent = "검색 실패 — " + e.message;
   }
-  $("#aOut").innerHTML = artistPicksHTML();
-  bindArtistTab();
+  const ao = $("#aOut");
+  if (ao) { ao.innerHTML = artistPicksHTML(); bindArtistTab(); }
 }
 async function loadDiscography(a) {
   const s = addState;
   s.picked = a;
-  $("#aHint").innerHTML = `<span class="spin"></span> ${esc(a.name)}의 앨범을 불러오는 중…`;
+  const ah0 = $("#aHint");
+  if (ah0) ah0.innerHTML = `<span class="spin"></span> ${esc(a.name)}의 앨범을 불러오는 중…`;
   try {
     const list = await artistAlbums(a.artistId, db.settings.country);
     s.albums = list.map(x => Object.assign({}, x, {
       have: !!db.albums.find(y => y.appleId === x.appleId || (akey(y.title) === akey(x.title) && y.artistKey === akey(x.artist)))
     }));
     s.sel = new Set();
-    $("#aHint").textContent = `${s.albums.length}장 · 이미 있는 ${s.albums.filter(x => x.have).length}장`;
+    const ah = $("#aHint");
+    if (ah) ah.textContent = `${s.albums.length}장 · 이미 있는 ${s.albums.filter(x => x.have).length}장`;
   } catch (e) {
     s.albums = [];
-    $("#aHint").textContent = "앨범 목록을 받지 못했습니다 — " + e.message;
+    const ah = $("#aHint");
+    if (ah) ah.textContent = "앨범 목록을 받지 못했습니다 — " + e.message;
   }
-  renderAdd();
+  if (el.dlg.classList.contains("show") && addState.tab === "artist") renderAdd();
 }
 async function addPickedAlbums() {
   const s = addState;
@@ -3500,26 +3609,33 @@ function bindManual() {
     save(); render(); closeDlg(); openSheet("album", na.id);
   };
   $("#mFind").onclick = async () => {
-    const hint = $("#mHint");
     const term = ($("#mArtist").value + " " + $("#mTitle").value).trim();
     if (!term) return;
-    hint.innerHTML = `<span class="spin"></span> 찾는 중…`;
+    const h0 = $("#mHint");
+    if (h0) h0.innerHTML = `<span class="spin"></span> 찾는 중…`;
     try {
       const hits = await searchAlbums(term, db.settings.country);
-      if (!hits.length) { hint.textContent = "찾지 못했습니다"; return; }
-      $("#mCover").value = hits[0].cover;
-      if (!$("#mDate").value) $("#mDate").value = hits[0].date || hits[0].year;
-      if (!$("#mGenre").value) $("#mGenre").value = hits[0].genre;
-      hint.textContent = "커버를 채웠습니다";
+      const h = $("#mHint");
+      if (!hits.length) { if (h) h.textContent = "찾지 못했습니다"; return; }
+      if ($("#mCover")) $("#mCover").value = hits[0].cover;
+      if ($("#mDate") && !$("#mDate").value) $("#mDate").value = hits[0].date || hits[0].year;
+      if ($("#mGenre") && !$("#mGenre").value) $("#mGenre").value = hits[0].genre;
+      if (h) h.textContent = "커버를 채웠습니다";
     } catch (e) {
+      if (!window.storage) {
+        const h = $("#mHint");
+        if (h) h.textContent = "검색에 실패했습니다";
+        return;
+      }
       try {
         const alt = await claudeSearchAlbums(term);
-        if (!alt.length) { hint.textContent = "찾지 못했습니다"; return; }
-        if (alt[0].cover) $("#mCover").value = alt[0].cover;
-        if (!$("#mDate").value) $("#mDate").value = alt[0].year;
-        if (!$("#mGenre").value) $("#mGenre").value = alt[0].genre;
-        hint.textContent = alt[0].cover ? "Claude가 채웠습니다" : "커버 주소는 찾지 못했습니다";
-      } catch (e2) { hint.textContent = "검색에 실패했습니다"; }
+        const h = $("#mHint");
+        if (!alt.length) { if (h) h.textContent = "찾지 못했습니다"; return; }
+        if (alt[0].cover && $("#mCover")) $("#mCover").value = alt[0].cover;
+        if ($("#mDate") && !$("#mDate").value) $("#mDate").value = alt[0].year;
+        if ($("#mGenre") && !$("#mGenre").value) $("#mGenre").value = alt[0].genre;
+        if (h) h.textContent = alt[0].cover ? "Claude가 채웠습니다" : "커버 주소는 찾지 못했습니다";
+      } catch (e2) { const h = $("#mHint"); if (h) h.textContent = "검색에 실패했습니다"; }
     }
   };
 }
@@ -3536,7 +3652,7 @@ function download(name, text, mime) {
     return true;
   } catch (e) { return false; }
 }
-const stamp = () => new Date().toISOString().slice(0, 10);
+const stamp = () => localYMD(now());
 
 function exportJSON() {
   const text = JSON.stringify(db, null, 2);
@@ -3549,7 +3665,7 @@ const cell = (v) => {
   v = v === null || v === undefined ? "" : String(v);
   return /[",\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
 };
-const iso = (ms) => ms ? new Date(ms).toISOString().slice(0, 10) : "";
+const iso = (ms) => ms ? localYMD(ms) : "";
 function toCSV() {
   const rows = [COLS.join(",")];
   for (const a of db.albums) {
@@ -3664,7 +3780,7 @@ function fromCSV(text) {
         a = { id: get(r, "album_id") || uid("a"), title: at || "제목 없음", artist: get(r, "artist"),
               artistKey: akey(get(r, "artist")), year: get(r, "year") || get(r, "release_date").slice(0, 4),
               date: /^\d{4}-\d{2}-\d{2}/.test(get(r, "release_date")) ? get(r, "release_date").slice(0, 10) : "",
-              titleTrackId: null, flags: get(r, "flags") ? get(r, "flags").split("|").filter(Boolean) : [], genre: get(r, "genre"),
+              titleTrackId: null, flags: [], genre: get(r, "genre"),
               cover: get(r, "cover_url"), appleId: null, rating: null, review: "", added: now(), ratedAt: null };
         byKey.set(k, a); out.albums.push(a);
       }
@@ -3676,6 +3792,7 @@ function fromCSV(text) {
       if (/^\d{4}-\d{2}-\d{2}/.test(get(r, "release_date"))) { a.date = get(r, "release_date").slice(0, 10); if (!a.year) a.year = a.date.slice(0, 4); }
       if (get(r, "genre")) a.genre = get(r, "genre");
       if (get(r, "cover_url")) a.cover = get(r, "cover_url");
+      if (get(r, "flags")) a.flags = get(r, "flags").split("|").filter(Boolean);
       if (get(r, "album_rating")) { a.rating = num(get(r, "album_rating")); a.ratedAt = Date.parse(get(r, "rated_at")) || now(); }
       if (get(r, "album_review")) a.review = get(r, "album_review");
     }
@@ -3695,6 +3812,16 @@ function fromCSV(text) {
   }
   return out;
 }
+function mergeFlags(prev, next) {
+  const out = [...(prev || [])];
+  for (const f of next || []) {
+    if (FLAGS.some(g => g.id === f)) {
+      for (let i = out.length - 1; i >= 0; i--) if (FLAGS.some(g => g.id === out[i])) out.splice(i, 1);
+    }
+    if (!out.includes(f)) out.push(f);
+  }
+  return out;
+}
 async function ingest(incoming, name) {
   const has = db.albums.length + db.tracks.length;
   let merge = true;
@@ -3702,7 +3829,9 @@ async function ingest(incoming, name) {
   await maybeSnapshot(true);
   mark("파일 가져오기");
   if (!merge) {
-    db = normalize(Object.assign({ settings: db.settings }, incoming));
+    const next = normalize(incoming);
+    if (Array.isArray(incoming) || !incoming || !incoming.settings) next.settings = db.settings;
+    db = next;
     save(true); render();
     toast(`${name} · 앨범 ${db.albums.length}장, 곡 ${db.tracks.length}곡을 불러왔습니다`);
     return;
@@ -3722,7 +3851,7 @@ async function ingest(incoming, name) {
       if (a.cover && !hitA.cover) hitA.cover = a.cover;
       if (a.year && !hitA.year) hitA.year = a.year;
       if (a.date && !hitA.date) hitA.date = a.date;
-      if ((a.flags || []).length) hitA.flags = [...new Set([...(hitA.flags || []), ...a.flags])];
+      if ((a.flags || []).length) hitA.flags = mergeFlags(hitA.flags, a.flags);
       if (a.genre && !hitA.genre) hitA.genre = a.genre;
       updA++;
     } else {
@@ -3738,7 +3867,7 @@ async function ingest(incoming, name) {
       if (isNum(t.rating)) { exist.rating = t.rating; exist.ratedAt = t.ratedAt || now(); }
       if (t.review) exist.review = t.review;
       if (t.ms && !exist.ms) exist.ms = t.ms;
-      if ((t.flags || []).length) exist.flags = [...new Set([...(exist.flags || []), ...t.flags])];
+      if ((t.flags || []).length) exist.flags = mergeFlags(exist.flags, t.flags);
       updT++;
     } else {
       t.albumId = targetAlbum;
@@ -3764,7 +3893,7 @@ function readFile(f) {
       const trimmed = text.trim();
       const data = (/\.json$/i.test(f.name) || trimmed.startsWith("{") || trimmed.startsWith("["))
         ? JSON.parse(text) : fromCSV(text);
-      const n = (data.albums || []).length + (data.tracks || []).length;
+      const n = Array.isArray(data) ? data.length : (data.albums || []).length + (data.tracks || []).length;
       if (!n) return toast("가져올 내용이 없습니다");
       await ingest(data, f.name);
     } catch (e) { toast("파일을 읽지 못했습니다: " + e.message); }
@@ -3808,14 +3937,28 @@ async function openSnapshots() {
 /* 이 기기 사본이 꼬였을 때, 저장소 내용을 그대로 다시 받아온다. */
 async function forcePull() {
   if (!ghOn()) return openGHConfig();
+  if (syncing) return;
+  syncing = true;
   setSave("동기화 중…");
   let res;
-  try { res = await ghFetch(); } catch (e) { return toast("저장소를 읽지 못했습니다: " + e.message); }
-  if (res.missing) return toast("저장소에 파일이 없습니다");
+  try { res = await ghFetch(); } catch (e) {
+    syncing = false;
+    setSave(statusText());
+    return toast("저장소를 읽지 못했습니다: " + e.message);
+  }
+  if (res.missing) {
+    syncing = false;
+    setSave(statusText());
+    return toast("저장소에 파일이 없습니다");
+  }
   const rA = (res.data.albums || []).length, rT = (res.data.tracks || []).length;
   if (!confirm(`저장소에는 앨범 ${rA}장 · 곡 ${rT}곡이 있습니다.\n` +
     `이 기기의 현재 내용(앨범 ${db.albums.length}장 · 곡 ${db.tracks.length}곡)을 버리고 저장소 것으로 맞출까요?\n\n` +
-    `되돌리기 전에 복구 지점을 만들어 둡니다.`)) { setSave(statusText()); return; }
+    `되돌리기 전에 복구 지점을 만들어 둡니다.`)) {
+    syncing = false;
+    setSave(statusText());
+    return;
+  }
   await maybeSnapshot(true);
   adopt(res);
 }
@@ -3869,28 +4012,28 @@ function openGHConfig() {
       ${ghOn() ? `<button class="btn ghost del" id="ghOff" style="margin-left:auto">연결 끊기</button>` : ""}
     </div>
     <p class="hint" id="ghHint" style="margin-top:10px"></p>`;
-  const read = () => {
-    gh.repo = $("#ghRepo").value.trim().replace(/^https?:\/\/github\.com\//, "").replace(/\/$/, "");
-    gh.path = $("#ghPath").value.trim() || "data.json";
-    gh.branch = $("#ghBranch").value.trim() || "main";
-    gh.token = $("#ghToken").value.trim();
-  };
-  const hint = (t) => { $("#ghHint").innerHTML = t; };
+  const readCfg = () => ({
+    repo: $("#ghRepo").value.trim().replace(/^https?:\/\/github\.com\//, "").replace(/\/$/, ""),
+    path: $("#ghPath").value.trim() || "data.json",
+    branch: $("#ghBranch").value.trim() || "main",
+    token: $("#ghToken").value.trim()
+  });
+  const hint = (t) => { const h = $("#ghHint"); if (h) h.innerHTML = t; };
   $("#ghTest").onclick = async () => {
-    read();
-    if (!gh.repo || !gh.token) return hint("저장소와 토큰을 모두 채워 주세요.");
+    const tmp = readCfg();
+    if (!tmp.repo || !tmp.token) return hint("저장소와 토큰을 모두 채워 주세요.");
     hint(`<span class="spin"></span> 확인 중…`);
     try {
-      const res = await ghFetch();
+      const res = await ghFetch(tmp);
       hint(res.missing
         ? "연결됐습니다. 아직 파일이 없어서 처음 저장할 때 새로 만듭니다."
         : `연결됐습니다. 저장소에 앨범 ${(res.data.albums || []).length}장 · 곡 ${(res.data.tracks || []).length}곡이 있습니다.`);
-    } catch (e) { hint("실패: " + e.message); }
+    } catch (e) { hint("실패: " + esc(e.message)); }
   };
   $("#ghSave").onclick = async () => {
-    read();
-    if (!gh.repo || !gh.token) return hint("저장소와 토큰을 모두 채워 주세요.");
-    gh.sha = null; gh.lastSync = 0;
+    const cfg = readCfg();
+    if (!cfg.repo || !cfg.token) return hint("저장소와 토큰을 모두 채워 주세요.");
+    Object.assign(gh, cfg, { sha: null, lastSync: 0 });
     saveGH();
     hint(`<span class="spin"></span> 동기화 중…`);
     await pull(false);
@@ -3899,6 +4042,7 @@ function openGHConfig() {
   };
   if ($("#ghOff")) $("#ghOff").onclick = () => {
     if (!confirm("연결을 끊을까요? 기록은 이 브라우저에 그대로 남고, 저장소 파일도 그대로 있습니다.")) return;
+    clearTimeout(pushT); ghDirty = false;
     gh = { token: "", repo: "", path: "data.json", branch: "main", sha: null, lastSync: 0 };
     saveGH(); setSave(statusText()); closeDlg(); toast("연결을 끊었습니다");
   };
@@ -3910,9 +4054,8 @@ $("#openAdd").onclick = openAdd;
 $("#sheetClose").onclick = closeSheet;
 $("#dlgClose").onclick = closeDlg;
 el.scrim.onclick = () => {
-  const hubDialog = !!el.dlgBody.querySelector('.hub-dialog');
-  closeDlg();
-  if (!hubDialog) closeSheet();
+  if (el.dlg.classList.contains("show")) closeDlg();
+  else if (ui.sheet) closeSheet();
 };
 $("#q").addEventListener("input", (e) => { ui.q = e.target.value; render(); });
 $$("#topSeg button, .tabbar button").forEach(b => b.onclick = () => {
@@ -3947,10 +4090,12 @@ el.menu.addEventListener("click", (e) => {
 el.file.addEventListener("change", (e) => { const f = e.target.files[0]; if (f) readFile(f); e.target.value = ""; });
 
 let dragN = 0;
-window.addEventListener("dragenter", (e) => { e.preventDefault(); dragN++; el.drop.classList.add("show"); });
-window.addEventListener("dragover", (e) => e.preventDefault());
-window.addEventListener("dragleave", () => { if (--dragN <= 0) el.drop.classList.remove("show"); });
+const hasFiles = (e) => e.dataTransfer && Array.from(e.dataTransfer.types || []).includes("Files");
+window.addEventListener("dragenter", (e) => { if (!hasFiles(e)) return; e.preventDefault(); dragN++; el.drop.classList.add("show"); });
+window.addEventListener("dragover", (e) => { if (hasFiles(e)) e.preventDefault(); });
+window.addEventListener("dragleave", () => { dragN = Math.max(0, dragN - 1); if (dragN === 0) el.drop.classList.remove("show"); });
 window.addEventListener("drop", (e) => {
+  if (!hasFiles(e)) return;
   e.preventDefault(); dragN = 0; el.drop.classList.remove("show");
   const f = e.dataTransfer.files[0];
   if (f) readFile(f);
@@ -3977,7 +4122,10 @@ window.addEventListener("beforeunload", (e) => {
   if (dirty) { e.preventDefault(); e.returnValue = ""; }
 });
 document.addEventListener("visibilitychange", () => {
-  if (document.hidden) { if (dirty) save(true); clearTimeout(pushT); push(); }
+  if (document.hidden) {
+    if (dirty) save(true);
+    if (ghDirty) { clearTimeout(pushT); push(); }
+  }
   else if (ghOn() && now() - gh.lastSync > 20000) pull(true);
 });
 window.addEventListener("online", () => { if (ghOn()) pull(true); });
@@ -4057,7 +4205,11 @@ const HubLinks = (() => {
     dialog?.abort();
     dialog = null;
     const privateBox = el.dlgBody.querySelector('.hub-dialog');
-    if (privateBox) privateBox.remove();
+    if (privateBox) {
+      privateBox.remove();
+      el.dlg.classList.remove('show');
+      if (!ui.sheet) { el.scrim.classList.remove('show'); document.body.classList.remove('modal'); }
+    }
   }
   function beginDialog(title) {
     clearDialog();
@@ -4076,7 +4228,7 @@ const HubLinks = (() => {
   }
   async function settings() {
     const { box } = beginDialog('허브 연결 설정');
-    box.innerHTML = '<form class="hub-controls"><input type="url" aria-label="허브 주소" placeholder="허브 주소" spellcheck="false"><button class="btn accent" type="submit">저장</button></form>';
+    box.innerHTML = '<form class="hub-controls"><input type="url" aria-label="허브 주소" placeholder="허브 주소" spellcheck="false"><button class="btn primary" type="submit">저장</button></form>';
     const input = box.querySelector('input');
     input.value = origin();
     input.oninput = () => input.setCustomValidity('');
@@ -4233,9 +4385,12 @@ const HubLinks = (() => {
     const found = await request('vault-excerpt', {path:doc.path}, signal);
     if (signal.aborted || !isAlive(context)) return;
     box.removeAttribute('aria-busy');
-    if (!found) return;
+    if (!found) {
+      box.append(node('<p class="hint">문서를 불러오지 못했습니다. 잠시 뒤 다시 시도해 주세요.</p>'));
+      return;
+    }
     box.append(node(titleRow(found, false, true)));
-    const form = node('<form><div class="hub-parts"></div><div class="hub-controls"><select aria-label="가져오기 방식"><option value="append">이어서 추가</option><option value="replace">바꾸기</option></select><button class="btn accent" disabled>가져오기</button></div></form>');
+    const form = node('<form><div class="hub-parts"></div><div class="hub-controls"><select aria-label="가져오기 방식"><option value="append">이어서 추가</option><option value="replace">바꾸기</option></select><button class="btn primary" disabled>가져오기</button></div></form>');
     const parts = form.querySelector('.hub-parts'), submit = form.querySelector('button');
     const paragraphs = new Map();
     for (const paragraph of found.paragraphs || []) {
