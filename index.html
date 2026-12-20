@@ -293,6 +293,11 @@ svg.chart .gl{stroke:var(--sep)}
 .nom{display:flex;align-items:center;gap:10px;padding:7px 8px;border-radius:10px;margin:0 -8px;transition:background .14s}
 .nom:hover{background:var(--chip)}
 .nom.won{background:color-mix(in srgb,#c9a227 10%,transparent)}
+.awgrip{flex:none;display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;margin:-3px 4px 0 -6px;border-radius:8px;color:var(--text-2);cursor:grab;touch-action:none;-webkit-user-select:none;user-select:none}
+.awgrip:hover{background:var(--chip);color:var(--text-2)}
+.awcat.dragging{position:relative;z-index:20;box-shadow:0 14px 36px rgba(0,0,0,.22);cursor:grabbing}
+.awcat.dragging .awgrip{cursor:grabbing}
+body.awdrag{-webkit-user-select:none;user-select:none}
 .nomMain{display:flex;align-items:center;gap:11px;flex:1;min-width:0;cursor:pointer}
 .nom img,.nom .ph{width:38px;height:38px;border-radius:7px;object-fit:cover;flex:none;display:block}
 .nom .nt{display:block;font-size:14.5px;letter-spacing:-.015em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -2964,7 +2969,7 @@ function renderAwards() {
           ph === "full" ? " 상·하반기 수상작이 있으면 후보 맨 앞에 올려 둡니다." : ""}</p>
         <button class="btn primary" id="awInit">기본 부문 만들기</button>
       </div>`
-    : aw.cats.map(c => catHTML(c, edit, ph !== "full")).join("")}
+    : `<div id="awCats">${aw.cats.map(c => catHTML(c, edit, ph !== "full")).join("")}</div>`}
 
     ${edit ? `<div class="panel" style="margin-top:18px">
       <h3>부문 추가</h3>
@@ -3024,7 +3029,8 @@ function catHTML(c, edit, warnPh) {
   const ent = c.entity === "album" ? "앨범" : c.entity === "artist" ? "아티스트" : "곡";
   return `<div class="panel awcat" data-cid="${esc(c.id)}">
     <div class="panel-head">
-      <div><h3>${esc(c.name)}</h3><p class="cap">${ent} 부문 · 후보 ${noms.length}${c._ph ? ` · ${esc(c._ph)}` : ""}</p></div>
+      <div style="display:flex;align-items:flex-start;min-width:0">${edit ? `<span class="awgrip" title="끌어서 순서 바꾸기" aria-label="순서 바꾸기">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><circle cx="9" cy="6" r="1.8"/><circle cx="15" cy="6" r="1.8"/><circle cx="9" cy="12" r="1.8"/><circle cx="15" cy="12" r="1.8"/><circle cx="9" cy="18" r="1.8"/><circle cx="15" cy="18" r="1.8"/></svg></span>` : ""}<div style="min-width:0"><h3>${esc(c.name)}</h3><p class="cap">${ent} 부문 · 후보 ${noms.length}${c._ph ? ` · ${esc(c._ph)}` : ""}</p></div></div>
       ${edit ? `<div style="display:flex;gap:6px">
         <button class="btn awFill" data-cid="${esc(c.id)}">후보 자동 채우기</button>
         <button class="btn awRename" data-cid="${esc(c.id)}">이름 수정</button>
@@ -3064,9 +3070,67 @@ function catHTML(c, edit, warnPh) {
       : c.note ? `<p class="awNoteView">${esc(c.note)}</p>` : ""}
   </div>`;
 }
+/* 편집 중 부문 순서: 손잡이를 끌면 패널이 손가락을 따라오고, 다른 부문의 가운데를 넘으면 자리를 바꾼다. */
+function bindCatDrag(grip, aw) {
+  const panel = grip.closest(".awcat");
+  const box = $("#awCats");
+  let pid = null, grabY = 0, lastY = 0, raf = 0;
+  const place = () => {
+    panel.style.transform = "";
+    const sibs = $$(".awcat", box).filter(x => x !== panel);
+    const next = sibs.find(x => { const r = x.getBoundingClientRect(); return lastY < r.top + r.height / 2; });
+    if (next) { if (panel.nextElementSibling !== next) box.insertBefore(panel, next); }
+    else if (box.lastElementChild !== panel) box.appendChild(panel);
+    panel.style.transform = `translateY(${lastY - grabY - panel.getBoundingClientRect().top}px)`;
+  };
+  const tick = () => {
+    // 화면 끝에 가까우면 저절로 스크롤
+    const edge = 70, h = window.innerHeight;
+    const v = lastY < edge ? -Math.ceil((edge - lastY) / 5) : lastY > h - edge ? Math.ceil((lastY - (h - edge)) / 5) : 0;
+    if (v) { window.scrollBy(0, v); place(); }
+    raf = requestAnimationFrame(tick);
+  };
+  // 패널을 DOM에서 옮기면 포인터 캡처가 풀리므로 끄는 동안은 window에서 듣는다.
+  const move = (e) => {
+    if (e.pointerId !== pid) return;
+    e.preventDefault();
+    lastY = e.clientY;
+    place();
+  };
+  grip.addEventListener("pointerdown", (e) => {
+    if (e.button != null && e.button !== 0) return;
+    e.preventDefault();
+    pid = e.pointerId;
+    lastY = e.clientY;
+    grabY = e.clientY - panel.getBoundingClientRect().top;
+    panel.classList.add("dragging");
+    document.body.classList.add("awdrag");
+    window.addEventListener("pointermove", move, { passive: false });
+    window.addEventListener("pointerup", end);
+    window.addEventListener("pointercancel", end);
+    raf = requestAnimationFrame(tick);
+  });
+  function end(e) {
+    if (pid === null || (e && e.pointerId !== pid)) return;
+    pid = null;
+    window.removeEventListener("pointermove", move);
+    window.removeEventListener("pointerup", end);
+    window.removeEventListener("pointercancel", end);
+    cancelAnimationFrame(raf);
+    panel.classList.remove("dragging");
+    panel.style.transform = "";
+    document.body.classList.remove("awdrag");
+    const order = $$(".awcat", box).map(x => x.dataset.cid);
+    if (order.join("\n") === aw.cats.map(c => c.id).join("\n")) return;
+    mark("부문 순서 변경");
+    aw.cats.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
+    save(); renderAwards();
+  }
+}
 function bindAwards(y, ph) {
   const aw = awardOf(y, ph);
   if (!aw) return;
+  $$(".awgrip").forEach(g => bindCatDrag(g, aw));
   const cat = (id) => aw.cats.find(c => c.id === id);
   $$(".awFill").forEach(b => b.onclick = () => {
     const c = cat(b.dataset.cid);
