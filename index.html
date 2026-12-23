@@ -1139,6 +1139,14 @@ function undo() {
 }
 
 /* ==================== 정규화 · 마이그레이션 ==================== */
+/* 시상 후보. snap은 수상을 정한 순간의 제목·커버·점수다. */
+function cleanNom(n) {
+  const out = { type: n.type, id: n.id }, s = n.snap;
+  if (s && typeof s === "object") out.snap = {
+    title: String(s.title || ""), sub: String(s.sub || ""), cover: String(s.cover || ""), rating: isNum(s.rating) ? s.rating : null
+  };
+  return out;
+}
 function normalize(d) {
   _artIdx = null;
   const out = {
@@ -1184,8 +1192,8 @@ function normalize(d) {
       cats: (y.cats || []).map(c => ({
         id: c.id || uid("c"), name: c.name || "부문",
         entity: c.entity === "album" || c.entity === "artist" ? c.entity : "track",
-        nominees: (c.nominees || []).map(n => ({ type: n.type, id: n.id })),
-        winner: c.winner && c.winner.id ? { type: c.winner.type, id: c.winner.id } : null,
+        nominees: (c.nominees || []).filter(n => n && n.id).map(cleanNom),
+        winner: c.winner && c.winner.id ? cleanNom(c.winner) : null,
         note: c.note || ""
       }))
     });
@@ -2999,7 +3007,7 @@ const PRESET_CATS = [
   { name: "올해의 아티스트", entity: "artist" }
 ];
 function awardYearsAvail() {
-  const set = new Set(db.awards.map(a => a.year));
+  const set = new Set([...db.awards.map(a => a.year), String(new Date().getFullYear())]);
   for (const a of db.albums) {
     const y = (a.date || "").slice(0, 4) || String(a.year || "");
     if (y) set.add(y);
@@ -3038,13 +3046,23 @@ function monthUnknown(n) {
 }
 /* 그 해 발매작 중 상위 n개를 후보로 */
 const albDate = (a) => a ? (a.date || (a.year ? a.year + "-00-00" : "")) : "";
+/* 앨범 점수. 직접 매긴 점수가 없으면 수록곡을 절반 이상(3곡 이상) 평가했을 때 곡 평균을 쓴다. */
+function albScore(a) {
+  if (isNum(a.rating)) return { v: a.rating, avg: false };
+  const ts = albumTracks(a.id), n = ts.filter(t => isNum(t.rating)).length;
+  return n >= 3 && n * 2 >= ts.length ? { v: trackAvg(a.id), avg: true } : { v: null, avg: false };
+}
+function isSingle(a) {
+  const n = albumTracks(a.id).length;
+  return / - single$/i.test(a.title) || (n > 0 && n <= 3);
+}
 function autoNominees(year, entity, n, ph) {
   const albIn = (a) => inPhase(albDate(a), year, ph);
   const trkIn = (t) => t.albumId ? albIn(album(t.albumId)) : false;
 
   if (entity === "album") {
-    return db.albums.filter(a => isNum(a.rating) && albIn(a))
-      .sort((x, y2) => y2.rating - x.rating).slice(0, n).map(x => ({ type: "album", id: x.id }));
+    return db.albums.filter(a => albIn(a) && !isSingle(a)).map(a => ({ a, v: albScore(a).v })).filter(x => isNum(x.v))
+      .sort((x, y2) => y2.v - x.v).slice(0, n).map(x => ({ type: "album", id: x.a.id }));
   }
   if (entity === "track") {
     return db.tracks.filter(t => isNum(t.rating) && trkIn(t))
@@ -3064,7 +3082,8 @@ function seedFromHalves(year, entity) {
     if (!aw) continue;
     for (const c of aw.cats) {
       if (c.entity !== entity || !c.winner) continue;
-      if (!out.some(n => n.type === c.winner.type && n.id === c.winner.id)) out.push(c.winner);
+      const w = c.winner;
+      if (!out.some(n => n.type === w.type && n.id === w.id)) out.push(nomLive(w) ? { type: w.type, id: w.id } : cleanNom(w));
     }
   }
   return out;
@@ -3074,20 +3093,48 @@ function fillNominees(c, year, ph) {
   const add = (list) => { for (const n of list) if (!have.has(n.type + n.id)) { have.add(n.type + n.id); c.nominees.push(n); } };
   if (ph === "full") add(seedFromHalves(year, c.entity));
   add(autoNominees(year, c.entity, 5, ph));
+  if (c.winner) freezeCat(c, year, ph);
 }
-function nomInfo(n) {
+const nomLive = (n) => n.type === "album" ? album(n.id) : n.type === "track" ? track(n.id) : artistByKey(n.id);
+/* 지금 기록으로 본 후보. 아티스트는 그 시상 기간에 발매된 곡만 센다. */
+function nomNow(n, year, ph) {
+  const o = nomLive(n);
+  if (!o) return null;
   if (n.type === "album") {
-    const a = album(n.id);
-    return a ? { title: dispT(a.title), sub: a.artist, rating: a.rating, cover: a.cover, obj: a } : null;
+    const sc = albScore(o);
+    return { title: dispT(o.title), sub: o.artist + (sc.avg ? " · 곡 평균" : ""), rating: sc.v, cover: o.cover };
   }
-  if (n.type === "track") {
-    const t = track(n.id);
-    return t ? { title: t.title, sub: `${t.artist} · ${dispT(albumTitleOf(t))}`, rating: t.rating, cover: coverOf(t), obj: t } : null;
-  }
-  const a = artistByKey(n.id);
-  return a ? { title: a.name, sub: `앨범 ${a.albums.length} · 평가 ${a.nRated}곡`, rating: isNum(a.own) ? a.own : a.trkAvg, cover: (a.albums.find(x => x.cover) || {}).cover || "", obj: a } : null;
+  if (n.type === "track") return { title: o.title, sub: `${o.artist} · ${dispT(albumTitleOf(o))}`, rating: o.rating, cover: coverOf(o) };
+  const al = o.albums.filter(a => inPhase(albDate(a), year, ph));
+  const ts = o.tracks.filter(t => isNum(t.rating) && t.albumId && inPhase(albDate(album(t.albumId)), year, ph));
+  return {
+    title: o.name, sub: `앨범 ${al.length} · 평가 ${ts.length}곡`, rating: ts.length ? r1(mean(ts.map(t => t.rating))) : null,
+    cover: (al.find(x => x.cover) || o.albums.find(x => x.cover) || {}).cover || ""
+  };
 }
-const openNom = (n) => openSheet(n.type, n.id);
+/* 화면에 보일 후보. 수상을 정한 부문은 그때의 점수를 쓰고, 라이브러리에서 삭제된 작품도 남긴다. */
+function nomInfo(n, year, ph) {
+  const cur = nomNow(n, year, ph), s = n.snap;
+  if (!s) return cur;
+  return cur ? { ...cur, sub: s.sub || cur.sub, rating: s.rating } : { ...s };
+}
+/* 수상을 정하면 그 부문 후보의 제목·커버·점수를 저장한다. 이미 저장한 것은 바꾸지 않는다. */
+function freezeCat(c, year, ph) {
+  for (const n of [...c.nominees, c.winner]) if (n && !n.snap) { const x = nomNow(n, year, ph); if (x) n.snap = cleanNom({ snap: x }).snap; }
+}
+function thawCat(c) { for (const n of c.nominees) if (nomLive(n)) delete n.snap; }
+function openNom(n) {
+  if (!nomLive(n)) return toast("라이브러리에서 삭제된 항목입니다");
+  openSheet(n.type, n.id);
+}
+/* 다른 시상식의 부문 구성을 가져올 때 쓸 시상식. 같은 구간, 가까운 해를 먼저 고른다. */
+function catSource(year, ph) {
+  return db.awards.filter(a => a.cats.length && !(a.year === String(year) && a.phase === ph))
+    .sort((a, b) => (b.phase === ph) - (a.phase === ph) || Math.abs(a.year - year) - Math.abs(b.year - year) || b.year.localeCompare(a.year))[0] || null;
+}
+const phasePrefix = (ph) => ph === "full" ? "올해의" : phaseOf(ph).label;
+const ENTITIES = [["track", "곡"], ["album", "앨범"], ["artist", "아티스트"]];
+const guessEntity = (name) => /앨범|음반|\bEP\b/i.test(name) ? "album" : /아티스트|가수|신인|그룹|아이돌|밴드|솔로/.test(name) ? "artist" : "track";
 
 /* 시트에서 바로 후보에 넣기 위한 부문 목록 */
 function catOptions(entity) {
@@ -3109,18 +3156,26 @@ function bindNomAdd(type, id) {
     if (c.nominees.some(n => n.type === type && n.id === id)) return toast("이미 후보에 있습니다");
     mark("후보 추가");
     c.nominees.push({ type, id });
+    if (c.winner) freezeCat(c, year, ph);
     save();
     toast(`${year} ${phaseOf(ph).label} · ${c.name} 후보에 넣었습니다`);
   };
 }
 function renderAwards() {
   const years = awardYearsAvail();
-  if (!ui.awardYear) ui.awardYear = (db.awards[0] && db.awards[0].year) || years[0] || String(new Date().getFullYear());
+  if (!ui.awardYear) {
+    // 처음 열 때는 부문이 있는 가장 최근 시상식을 연다
+    const last = db.awards.filter(a => a.cats.length).sort((a, b) => b.year.localeCompare(a.year) || PHASES.indexOf(phaseOf(b.phase)) - PHASES.indexOf(phaseOf(a.phase)))[0];
+    ui.awardYear = last ? last.year : String(new Date().getFullYear());
+    if (last) ui.awardPhase = last.phase;
+  }
   const y = ui.awardYear;
   const ph = ui.awardPhase;
   const P = phaseOf(ph);
   const aw = awardOf(y, ph);
   const edit = ui.awardEdit;
+  const src = aw && aw.cats.length ? null : catSource(y, ph);
+  if (aw) for (const c of aw.cats) if (c.winner && !c.winner.snap) freezeCat(c, y, ph);
 
   el.wrap.innerHTML = `
     <div class="toolbar">
@@ -3132,7 +3187,7 @@ function renderAwards() {
         ${PHASES.map(p => `<button data-p="${p.id}">${p.label}</button>`).join("")}
       </div>
       <button class="btn ${edit ? "primary" : ""}" id="awEdit">${edit ? "편집 끝내기" : "편집"}</button>
-      ${aw && aw.cats.length ? `<span class="count">${aw.cats.filter(c => c.winner && nomInfo(c.winner)).length}/${aw.cats.length} 부문 결정</span>` : ""}
+      ${aw && aw.cats.length ? `<span class="count">${aw.cats.filter(c => c.winner && nomInfo(c.winner, y, ph)).length}/${aw.cats.length} 부문 결정</span>` : ""}
     </div>
 
     <div class="awhead">
@@ -3146,16 +3201,19 @@ function renderAwards() {
         <h2>${esc(y)} ${esc(P.label)} 시상식을 시작해 보세요</h2>
         <p>${esc(P.note)} 작품이 대상입니다. 앨범·노래·아티스트 세 부문으로 시작하고, 부문은 얼마든지 추가할 수 있습니다.${
           ph === "full" ? " 상·하반기 수상작이 있으면 후보 맨 앞에 올려 둡니다." : ""}</p>
-        <button class="btn primary" id="awInit">기본 부문 만들기</button>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center">
+          ${src ? `<button class="btn primary" id="awCopy">${esc(src.year)} ${esc(phaseOf(src.phase).label)} 부문 가져오기</button>` : ""}
+          <button class="btn ${src ? "" : "primary"}" id="awInit">기본 부문 만들기</button>
+        </div>
       </div>`
-    : `<div id="awCats">${aw.cats.map(c => catHTML(c, edit, ph !== "full")).join("")}</div>`}
+    : `<div id="awCats">${aw.cats.map(c => catHTML(c, edit, ph !== "full", y, ph)).join("")}</div>`}
 
     ${edit ? `<div class="panel" style="margin-top:18px">
       <h3>부문 추가</h3>
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
         <input id="newCat" class="numin" style="flex:1;min-width:160px;width:auto;text-align:left;padding:0 12px" placeholder="예: 올해의 아이돌">
-        <select class="sel" id="newCatEnt">
-          <option value="track">곡</option><option value="album">앨범</option><option value="artist">아티스트</option>
+        <select class="sel" id="newCatEnt" aria-label="부문 종류">
+          ${ENTITIES.map(([v, l]) => `<option value="${v}">${l}</option>`).join("")}
         </select>
         <button class="btn primary" id="addCat">추가</button>
       </div>
@@ -3174,13 +3232,29 @@ function renderAwards() {
     mark("시상식 만들기");
     const a = ensureAward(y, ph);
     for (const p of PRESET_CATS) {
-      const c = { id: uid("c"), name: p.name.replace("올해의", P.id === "full" ? "올해의" : P.label), entity: p.entity, nominees: [], winner: null, note: "" };
+      const c = { id: uid("c"), name: p.name.replace("올해의", phasePrefix(ph)), entity: p.entity, nominees: [], winner: null, note: "" };
       fillNominees(c, y, ph);
       a.cats.push(c);
     }
     ui.awardEdit = true;
     save(); renderAwards();
   };
+  if ($("#awCopy")) $("#awCopy").onclick = () => {
+    mark("부문 가져오기");
+    const a = ensureAward(y, ph), from = phasePrefix(src.phase);
+    for (const c of src.cats) {
+      const name = c.name.startsWith(from) ? phasePrefix(ph) + c.name.slice(from.length) : c.name;
+      a.cats.push({ id: uid("c"), name, entity: c.entity, nominees: [], winner: null, note: "" });
+    }
+    ui.awardEdit = true;
+    save(); renderAwards();
+  };
+  if ($("#newCat")) {
+    // 이름에 맞춰 종류를 골라 주되, 직접 고른 뒤에는 바꾸지 않는다
+    let picked = false;
+    $("#newCatEnt").onchange = () => { picked = true; };
+    $("#newCat").oninput = (e) => { if (!picked) $("#newCatEnt").value = guessEntity(e.target.value); };
+  }
   if ($("#addCat")) $("#addCat").onclick = () => {
     const nm = $("#newCat").value.trim();
     if (!nm) return toast("부문 이름을 적어 주세요");
@@ -3198,19 +3272,21 @@ function otherPhasesHTML(y, ph) {
   if (!others.length) return "";
   return `<div class="awjumps">${others.map(p => {
     const aw = awardOf(y, p.id);
-    const done = aw.cats.filter(c => c.winner && nomInfo(c.winner)).length;
+    const done = aw.cats.filter(c => c.winner && nomInfo(c.winner, y, p.id)).length;
     return `<button class="mark awJump" data-p="${p.id}">${p.label} ${done ? `· ${done}부문` : ""}</button>`;
   }).join("")}</div>`;
 }
-function catHTML(c, edit, warnPh) {
-  const win = c.winner ? nomInfo(c.winner) : null;
-  const noms = c.nominees.map(n => ({ n, i: nomInfo(n) })).filter(x => x.i);
+function catHTML(c, edit, warnPh, y, ph) {
+  const win = c.winner ? nomInfo(c.winner, y, ph) : null;
+  const noms = c.nominees.map(n => ({ n, i: nomInfo(n, y, ph) })).filter(x => x.i);
   const ent = c.entity === "album" ? "앨범" : c.entity === "artist" ? "아티스트" : "곡";
   return `<div class="panel awcat" data-cid="${esc(c.id)}">
     <div class="panel-head">
       <div style="display:flex;align-items:flex-start;min-width:0">${edit ? `<span class="awgrip" title="끌어서 순서 바꾸기" aria-label="순서 바꾸기">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><circle cx="9" cy="6" r="1.8"/><circle cx="15" cy="6" r="1.8"/><circle cx="9" cy="12" r="1.8"/><circle cx="15" cy="12" r="1.8"/><circle cx="9" cy="18" r="1.8"/><circle cx="15" cy="18" r="1.8"/></svg></span>` : ""}<div style="min-width:0"><h3>${esc(c.name)}</h3><p class="cap">${ent} 부문 · 후보 ${noms.length}${c._ph ? ` · ${esc(c._ph)}` : ""}</p></div></div>
-      ${edit ? `<div style="display:flex;gap:6px">
+      ${edit ? `<div style="display:flex;gap:6px;flex-wrap:wrap">
+        ${noms.length ? "" : `<select class="sel awEnt" data-cid="${esc(c.id)}" aria-label="부문 종류">
+          ${ENTITIES.map(([v, l]) => `<option value="${v}" ${v === c.entity ? "selected" : ""}>${l}</option>`).join("")}</select>`}
         <button class="btn awFill" data-cid="${esc(c.id)}">후보 자동 채우기</button>
         <button class="btn awRename" data-cid="${esc(c.id)}">이름 수정</button>
         <button class="btn ghost del awDel" data-cid="${esc(c.id)}">삭제</button>
@@ -3317,6 +3393,12 @@ function bindAwards(y, ph) {
     fillNominees(c, y, ph);
     save(); renderAwards();
   });
+  $$(".awEnt").forEach(x => x.onchange = () => {
+    const c = cat(x.dataset.cid);
+    mark("부문 종류 변경");
+    c.entity = x.value; c.nominees = []; c.winner = null;
+    save(); renderAwards();
+  });
   $$(".awRename").forEach(b => b.onclick = () => {
     const c = cat(b.dataset.cid);
     const name = prompt("부문 이름", c.name);
@@ -3338,6 +3420,12 @@ function bindAwards(y, ph) {
     const same = c.winner && c.winner.type === b.dataset.nt && c.winner.id === b.dataset.ni;
     mark("수상작 지정");
     c.winner = same ? null : { type: b.dataset.nt, id: b.dataset.ni };
+    if (same) thawCat(c);
+    else {
+      freezeCat(c, y, ph);
+      const n = c.nominees.find(x => x.type === c.winner.type && x.id === c.winner.id);
+      if (n && n.snap) c.winner.snap = { ...n.snap };
+    }
     save(); renderAwards();
   });
   $$(".awRm").forEach(b => b.onclick = (e) => {
@@ -3345,7 +3433,7 @@ function bindAwards(y, ph) {
     const c = cat(b.dataset.cid);
     mark("후보 빼기");
     c.nominees = c.nominees.filter(n => !(n.type === b.dataset.nt && n.id === b.dataset.ni));
-    if (c.winner && c.winner.type === b.dataset.nt && c.winner.id === b.dataset.ni) c.winner = null;
+    if (c.winner && c.winner.type === b.dataset.nt && c.winner.id === b.dataset.ni) { c.winner = null; thawCat(c); }
     save(); renderAwards();
   });
   $$(".awNote").forEach(inp => inp.addEventListener("input", () => {
@@ -3354,7 +3442,7 @@ function bindAwards(y, ph) {
   }));
   $$(".nom .nomMain").forEach(el2 => el2.onclick = () => {
     const row = el2.closest(".nom");
-    openSheet(row.dataset.nt, row.dataset.ni);
+    openNom({ type: row.dataset.nt, id: row.dataset.ni });
   });
   $$(".winner").forEach(w => w.onclick = () => {
     const c = cat(w.closest(".awcat").dataset.cid);
