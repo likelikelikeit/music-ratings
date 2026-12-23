@@ -445,6 +445,157 @@ body.noglass .tabbar button.on{background:none}
 .hub-parts label input{margin-top:4px;accent-color:var(--accent);flex:none}
 .hub-parts label span{white-space:pre-line;overflow-wrap:anywhere;user-select:text}
 
+/* ============ 명예의 전당 ============
+   화면 전체를 덮는 전시. 크기는 모두 #hall 기준(cqw·cqh)이라 주소창이 있는 폰에서도 맞는다. */
+@property --H{syntax:"<number>";inherits:true;initial-value:30}
+@property --K{syntax:"<number>";inherits:true;initial-value:0}
+body.hallon{overflow:hidden}
+#hall{position:fixed;inset:0;z-index:60;container-type:size;overflow:hidden;visibility:hidden;opacity:0;transition:opacity .35s,visibility 0s .35s;
+  --fg:#1a1917;--fg2:rgba(26,25,23,.7);--fg3:rgba(26,25,23,.56);background:#eceae7;color:var(--fg);
+  font-family:"Pretendard Variable",Pretendard,-apple-system,BlinkMacSystemFont,"SF Pro Display","Apple SD Gothic Neo","Noto Sans KR",sans-serif;letter-spacing:-.015em;word-break:keep-all;overflow-wrap:anywhere}
+html[data-theme=dark] #hall{--fg:#f6f5f3;--fg2:rgba(246,245,243,.68);--fg3:rgba(246,245,243,.5);background:#111}
+#hall.show{visibility:visible;opacity:1;transition:opacity .35s}
+:where(#hall h1,#hall h2,#hall p){margin:0}
+body.hallon .sheet:not(.show){box-shadow:none}
+#hall img{display:block;-webkit-user-drag:none;-webkit-user-select:none;user-select:none}
+#hall .ph{width:100%;height:100%;display:grid;place-items:center;padding:10%;text-align:center;color:#fff;font-weight:700;font-size:20px;aspect-ratio:1}
+#hall :focus-visible{outline-color:var(--fg)}
+.hbody{position:absolute;inset:0}
+.hx{position:absolute;right:16px;top:calc(14px + env(safe-area-inset-top));z-index:30;width:42px;height:42px;border-radius:50%;display:grid;place-items:center;background:rgba(20,20,20,.55);color:#fff;-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px);box-shadow:0 0 0 .5px rgba(255,255,255,.2)}
+.hsw{position:absolute;left:50%;bottom:calc(16px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:20;display:flex;align-items:center;gap:2px;padding:4px;border-radius:99px;background:rgba(20,20,20,.62);color:#fff;-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px);box-shadow:0 0 0 .5px rgba(255,255,255,.18),0 8px 30px rgba(0,0,0,.3)}
+.hsw[hidden]{display:none}
+.hsw button{height:38px;padding:0 16px;border-radius:99px;font-size:13.5px;font-weight:620;color:rgba(255,255,255,.74);white-space:nowrap}
+.hsw button.on{background:#fff;color:#111}
+.hsw .hed{display:grid;place-items:center;width:40px;padding:0;margin-left:2px}
+.hempty{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4cqh;text-align:center}
+.hempty h1,.hintro h1{font-size:min(11.5cqw,21cqh);font-weight:800;letter-spacing:-.065em;line-height:.98}
+.hbtn{height:42px;padding:0 20px;border-radius:99px;background:var(--fg);color:#fff;font-size:14.5px;font-weight:620;white-space:nowrap}
+html[data-theme=dark] .hbtn{color:#111}
+
+/* 전시관 */
+#hA{position:absolute;inset:0;--floor:19cqh;--L:90.5%;--C:.022;--H:60;--K:0;transition:--H 1.1s,--K 1.1s;background:oklch(var(--L) calc(var(--C)*var(--K)) var(--H))}
+html[data-theme=dark] #hA{--L:20%;--C:.032}
+.hwallbg{position:absolute;inset:0 0 var(--floor);background:linear-gradient(rgba(0,0,0,.07),transparent 26%,transparent 72%,rgba(0,0,0,.05)),radial-gradient(100% 90% at 50% 40%,rgba(255,255,255,.75),transparent 65%)}
+html[data-theme=dark] .hwallbg{background:linear-gradient(transparent 60%,rgba(0,0,0,.2)),radial-gradient(120% 90% at 50% 34%,rgba(255,255,255,.07),transparent 60%)}
+.hfloor{position:absolute;inset:auto 0 0;height:var(--floor);background:linear-gradient(rgba(96,84,70,.36),rgba(120,108,92,.16));box-shadow:inset 0 1px rgba(255,255,255,.5),inset 0 9px 16px -10px rgba(60,45,30,.5)}
+html[data-theme=dark] .hfloor{background:linear-gradient(rgba(0,0,0,.5),rgba(0,0,0,.12) 60%);box-shadow:inset 0 1px rgba(255,255,255,.07),inset 0 10px 18px -10px rgba(0,0,0,.7)}
+.hwall{position:absolute;inset:0;display:flex;overflow-x:auto;overflow-y:hidden;overscroll-behavior:contain;scrollbar-width:none;cursor:grab}
+.hwall::-webkit-scrollbar,#hB::-webkit-scrollbar{display:none}
+.hwall.drag{cursor:grabbing}
+.hintro{flex:none;width:min(58cqw,860px);height:calc(100% - var(--floor));display:flex;flex-direction:column;justify-content:center;padding-left:max(7cqw,24px)}
+.hintro p{margin-top:3cqh;font-size:clamp(15px,2.1cqh,20px);color:var(--fg2);font-weight:500}
+.hpiece{position:relative;flex:none;height:100%;padding:0 5.5cqw;--e:43cqh}
+.hhold{position:relative;height:100%;width:var(--z);margin-right:260px}
+.hfr{position:absolute;left:0;top:calc(var(--e) - var(--z)/2);width:var(--z);height:var(--z);filter:brightness(.93) saturate(.85);transition:filter .9s}
+html[data-theme=dark] .hfr{filter:brightness(.5)}
+.hpiece.near .hfr,html[data-theme=dark] .hpiece.near .hfr{filter:none}
+.hfr img,.hfr .ph{width:100%;height:100%;object-fit:cover;border-radius:2px;box-shadow:0 0 0 .5px rgba(0,0,0,.15),0 2px 3px rgba(60,45,30,.25),0 16px 20px -6px rgba(60,45,30,.3),0 44px 56px -16px rgba(60,45,30,.4)}
+html[data-theme=dark] .hfr img,html[data-theme=dark] .hfr .ph{box-shadow:0 0 0 1px rgba(0,0,0,.25),0 2px 3px rgba(0,0,0,.4),0 18px 22px -6px rgba(0,0,0,.5),0 46px 60px -14px rgba(0,0,0,.6)}
+.hfr::after{content:"";position:absolute;inset:0;border-radius:2px;background:linear-gradient(rgba(255,255,255,.13),transparent 32%);box-shadow:inset 0 1px rgba(255,255,255,.35)}
+.hbeam{position:absolute;left:50%;top:0;width:calc(var(--z)*2.1);height:calc(var(--e) + var(--z)*.95);transform:translateX(-50%);opacity:0;transition:opacity 1.1s;pointer-events:none;background:radial-gradient(50% 58% at 50% 47%,rgba(255,255,255,.95),rgba(255,255,255,.4) 50%,transparent 100%)}
+html[data-theme=dark] .hbeam{background:radial-gradient(50% 58% at 50% 47%,oklch(96% .03 80/.34),oklch(96% .03 80/.1) 55%,transparent 100%)}
+.hpiece.near .hbeam{opacity:1}
+.hrefl{position:absolute;left:0;bottom:0;width:var(--z);height:var(--floor);overflow:hidden;opacity:.1;transition:opacity 1s;pointer-events:none;-webkit-mask:linear-gradient(#000,transparent 88%);mask:linear-gradient(#000,transparent 88%)}
+.hpiece.near .hrefl{opacity:.26}html[data-theme=dark] .hpiece.near .hrefl{opacity:.36}
+.hrefl img,.hrefl .ph{width:100%;aspect-ratio:1;object-fit:cover;transform:scaleY(-1);filter:blur(7px)}
+.hplq{position:absolute;left:calc(100% + 30px);top:calc(var(--e) + var(--z)/2);transform:translateY(-100%);width:230px;opacity:.35;transition:opacity .8s}
+.hpiece.near .hplq{opacity:1}
+.hplq h2{font-size:21px;font-weight:760;line-height:1.24;letter-spacing:-.035em}
+.hplq p{margin-top:6px;font-size:14px;color:var(--fg2);line-height:1.45}
+.hplq .hnt{margin-top:14px;color:var(--fg);white-space:pre-line}
+.hplq .hsc{display:block;margin-top:16px;font-size:34px;font-weight:300;letter-spacing:-.05em;line-height:1;font-variant-numeric:tabular-nums}
+.hend{flex:none;width:18cqw}
+@media (pointer:coarse){.hwall{scroll-snap-type:x proximity}.hfr{scroll-snap-align:center}.hintro{scroll-snap-align:start}}
+
+/* 포스터 */
+#hB{position:absolute;inset:0;overflow-y:auto;overscroll-behavior:contain;scroll-snap-type:y mandatory;scrollbar-width:none}
+.hpos{position:relative;height:100cqh;scroll-snap-align:start;scroll-snap-stop:always;overflow:hidden;display:grid;--h:60;--c:0;background:oklch(89% calc(var(--c)*.55) var(--h));color:oklch(24% calc(var(--c)*.6) var(--h))}
+html[data-theme=dark] .hpos{background:oklch(39% var(--c) var(--h));color:#fff}
+.him{overflow:hidden;min-height:0}
+.him img,.him .ph{width:100%;height:100%;object-fit:cover;transition:transform 1.6s cubic-bezier(.2,.7,.2,1);transform:scale(1.08)}
+.hpos.seen .him img,.hpos.seen .him .ph{transform:none}
+.htx{display:flex;flex-direction:column;min-width:0;min-height:0;padding:max(clamp(28px,5cqh,60px),calc(14px + env(safe-area-inset-top))) clamp(24px,3.6cqw,64px) calc(clamp(84px,11cqh,110px) + env(safe-area-inset-bottom))}
+.htp{display:flex;justify-content:space-between;gap:20px;font-size:clamp(14px,1.9cqh,18px);font-weight:620}
+.htp span:last-child{opacity:.75;font-variant-numeric:tabular-nums}
+.hfit{flex:1;min-height:0;display:flex;align-items:flex-end;margin:3cqh 0 3.4cqh}
+.hpos h2{width:100%;font-weight:830;letter-spacing:-.06em;line-height:.94;overflow-wrap:normal;opacity:0;transform:translateY(34px);transition:opacity .8s .15s,transform 1s .15s cubic-bezier(.2,.7,.2,1)}
+.hpos.seen h2{opacity:1;transform:none}
+.hpos h2 .w{white-space:nowrap}
+.hbt{display:flex;align-items:flex-end;justify-content:space-between;gap:28px}
+.hbt>div{min-width:0}
+.hpos .hnt{max-width:26em;margin-bottom:16px;font-size:clamp(15px,2cqh,18px);line-height:1.5;opacity:.86;white-space:pre-line}
+.hpos .hbtn,html[data-theme=dark] .hpos .hbtn{background:rgba(255,255,255,.16);color:inherit;box-shadow:inset 0 0 0 1px rgba(255,255,255,.22)}
+html:not([data-theme=dark]) .hpos .hbtn{background:rgba(0,0,0,.07);box-shadow:none}
+.hpos .hsc{font-size:clamp(46px,9cqh,88px);font-weight:200;letter-spacing:-.07em;line-height:.8;font-variant-numeric:tabular-nums}
+@container (min-aspect-ratio:1/1){
+  .hpos{grid-template-columns:minmax(0,1fr) min(100cqh,58cqw)}.him{height:100cqh}
+  #hB .hpos:nth-child(even){grid-template-columns:min(100cqh,58cqw) minmax(0,1fr)}#hB .hpos:nth-child(even) .him{order:-1}#hB .hpos:nth-child(even) .htp{padding-right:52px}
+}
+@container (max-aspect-ratio:9999/10000){.hpos{grid-template-rows:min(100cqw,54cqh) minmax(0,1fr)}.him{order:-1}.htx{padding-top:20px}}
+.hzoom{position:absolute;inset:0;z-index:25;outline:none}.hzoom .him{position:relative;z-index:1}.hzoom .him img,.hzoom .him .ph{transform:none;transition:none}
+
+/* 레코드 */
+#hC{position:absolute;inset:0;overflow:hidden;--z:min(47cqh,64cqw);--st:66cqh}
+.hbk{position:absolute;inset:-12%;background-size:cover;background-position:center;filter:blur(80px) saturate(1.35);opacity:0;transition:opacity 1.1s}.hbk.on{opacity:.5}
+.hveil{position:absolute;inset:0;background:linear-gradient(rgba(255,255,255,.35),rgba(255,255,255,.72))}
+html[data-theme=dark] .hveil{background:linear-gradient(rgba(0,0,0,.28),rgba(0,0,0,.52))}
+.hstage{position:absolute;inset:0 0 auto;height:var(--st);perspective:1500px;touch-action:pan-y;cursor:grab;overflow:hidden}
+.hrec{position:absolute;left:50%;top:54%;width:var(--z);height:var(--z);margin:calc(var(--z)/-2) 0 0 calc(var(--z)/-2);transition:transform .75s cubic-bezier(.22,.8,.24,1),opacity .6s;transform-style:preserve-3d}
+.hrec>img,.hrec>.ph{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:3px;box-shadow:0 0 0 .5px rgba(0,0,0,.12),0 24px 44px -12px rgba(40,30,20,.45)}
+html[data-theme=dark] .hrec>img,html[data-theme=dark] .hrec>.ph{box-shadow:0 0 0 .5px rgba(0,0,0,.3),0 24px 50px -10px rgba(0,0,0,.6)}
+.hlp{position:absolute;inset:1.5%;border-radius:50%;box-shadow:0 14px 34px rgba(0,0,0,.5);transition:transform .9s cubic-bezier(.22,.8,.24,1)}
+.hrec.on .hlp{transform:translateX(52%);transition-delay:.28s}
+.hlp .dk,.hlp .sh{position:absolute;inset:0;border-radius:50%}
+.hlp .dk{background:radial-gradient(circle,#0e0e0f 0 20%,transparent 20.3% 33%,rgba(0,0,0,.6) 33.2% 33.8%,transparent 34% 47%,rgba(0,0,0,.6) 47.2% 47.8%,transparent 48% 66%,#0a0a0b 68.6%,#2a2a2c 70.5%),repeating-radial-gradient(circle,#131314 0 1.2px,#1f1f21 1.2px 2.4px)}
+.hlp .sh{background:conic-gradient(from 20deg,transparent 0 8%,rgba(255,255,255,.2) 13%,transparent 19% 56%,rgba(255,255,255,.15) 63%,transparent 70%)}
+.hlp .lb{position:absolute;inset:33%;border-radius:50%;overflow:hidden;box-shadow:0 0 0 1px rgba(0,0,0,.6);animation:hspin 5s linear infinite paused}
+.hrec.on .lb{animation-play-state:running}
+.hlp .lb img,.hlp .lb .ph{width:100%;height:100%;object-fit:cover;font-size:0}
+.hlp .ho{position:absolute;inset:48.9%;border-radius:50%;background:#d8d5d0}
+@keyframes hspin{to{transform:rotate(360deg)}}
+.hinf{position:absolute;inset:var(--st) 0 auto;padding:1.5cqh 24px 0;text-align:center;transition:opacity .28s}.hinf.out{opacity:0}
+.hinf h2{margin:0 auto!important;max-width:20em;font-size:clamp(23px,4.2cqh,42px);font-weight:790;letter-spacing:-.05em;line-height:1.12;text-wrap:balance}
+.hinf p{margin-top:1cqh!important;font-size:clamp(14px,1.9cqh,17px);color:var(--fg2)}
+.hinf .hsc{display:inline-block;margin-top:1.5cqh;font-size:clamp(30px,5cqh,48px);font-weight:250;letter-spacing:-.05em;line-height:1;font-variant-numeric:tabular-nums}
+.hinf .hnt{max-width:32em;margin:1.1cqh auto 0!important;color:var(--fg);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+
+@container (max-width:760px){
+  .hempty h1,.hintro h1{font-size:19cqw}.hintro{width:88cqw}
+  .hpiece{padding:0 5cqw;--e:39cqh}.hhold{margin-right:0}
+  .hplq{left:0;top:calc(var(--e) + var(--z)/2 + 26px);transform:none;width:100%;display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:16px}
+  .hplq h2,.hplq p{grid-column:1}.hplq .hsc{grid-column:2;grid-row:1/3;margin:0;align-self:start}.hplq .hnt{grid-column:1/-1;margin-top:10px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+  .hwall,.hwallbg,.hfloor{--floor:13cqh}
+  .hstage,.hinf{--z:min(38cqh,64cqw);--st:58cqh}
+  .hsw button{padding:0 14px}
+}
+@container (max-height:480px){
+  .hstage,.hinf{--z:min(44cqh,64cqw);--st:54cqh}
+  .hinf{padding-top:4px}.hinf h2{font-size:20px}.hinf p{margin-top:3px!important;font-size:13px}
+  .hinf .hnt{margin-top:3px!important;-webkit-line-clamp:1}
+  .hinf .hsc{position:absolute;left:24px;top:4px;margin:0}
+}
+@media (prefers-reduced-motion:reduce){.hlp .lb{animation:none!important}}
+
+@media (min-width:821px) and (max-width:1000px){.brand em{display:none}.bar-in{gap:8px;padding-left:14px;padding-right:14px}#topSeg button{padding-left:7px;padding-right:7px}}
+
+/* 명예의 전당 편집 */
+.hlist{margin-top:14px}
+.hrow{display:flex;align-items:center;gap:10px;padding:9px 0;border-top:.5px solid var(--sep);background:var(--elev)}
+.glass .hrow{background:none}
+.hrow:first-child{border-top:none}
+.hrow .art,.hadd .art{flex:none;width:52px;height:52px;border-radius:7px;overflow:hidden}
+.hrow .art img,.hrow .art .ph,.hadd .art img,.hadd .art .ph{width:100%;height:100%;object-fit:cover;font-size:0;padding:0}
+.hrow .bd{flex:1;min-width:0}
+.hrow .t,.hadd .t{display:block;font-size:14px;font-weight:600;letter-spacing:-.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hadd .s{display:block;font-size:12.5px;color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hrow input{width:100%;height:34px;margin-top:5px;padding:0 10px;border:none;border-radius:8px;background:var(--field);font-size:14px;outline:none}
+.hrow input:focus{box-shadow:inset 0 0 0 2px color-mix(in srgb,var(--accent) 55%,transparent)}
+.hrow .awgrip{margin:0 -4px 0 -8px;height:44px}
+.hrow.dragging{position:relative;z-index:5;border-radius:10px;background:var(--elev);box-shadow:0 12px 30px rgba(0,0,0,.25)}
+.hadd{display:flex;align-items:center;gap:10px;width:100%;padding:7px 6px;border-radius:10px;text-align:left}
+.hadd:hover{background:var(--chip)}
+.hadd .bd{flex:1;min-width:0}.hadd b{font-size:13px;font-weight:600;color:var(--accent)}
+.hsr:not(:empty){margin-top:8px;padding-bottom:6px;border-bottom:.5px solid var(--sep)}
 </style>
 
 <div class="bar">
@@ -456,6 +607,7 @@ body.noglass .tabbar button.on{background:none}
       <button data-view="artists">아티스트</button>
       <button data-view="stats">통계</button>
       <button data-view="awards">시상</button>
+      <button data-view="hall">명예의 전당</button>
     </div>
     <div class="grow"></div>
     <label class="searchbox">
@@ -523,7 +675,18 @@ body.noglass .tabbar button.on{background:none}
       <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>통계</button>
     <button data-view="awards">
       <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M8 3h8v5a4 4 0 0 1-8 0V3z"/><path d="M8 5H5v1a3 3 0 0 0 3 3M16 5h3v1a3 3 0 0 1-3 3"/><path d="M12 12v4M9 20h6M10 20l.6-4h2.8l.6 4"/></svg>시상</button>
+    <button data-view="hall" aria-label="명예의 전당">
+      <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 9.5 12 4l8.5 5.5zM6 13v4M12 13v4M18 13v4M4 20.5h16"/></svg>전당</button>
   </div>
+</div>
+
+<div id="hall" role="dialog" aria-modal="true" aria-label="명예의 전당" tabindex="-1" style="outline:none">
+  <div class="hbody"></div>
+  <div class="hsw">
+    <button data-look="wall">전시관</button><button data-look="poster">포스터</button><button data-look="record">레코드</button>
+    <button class="hed" aria-label="편집" title="편집"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20l1-4.5L16.5 4a2.1 2.1 0 0 1 3 3L8 18.5z"/></svg></button>
+  </div>
+  <button class="hx" aria-label="닫기"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
 </div>
 
 <div class="scrim" id="scrim"></div>
@@ -558,7 +721,7 @@ const SNAP_KEYS = ["snap_0", "snap_1", "snap_2"];
 
 let db = {
   version: 2, albums: [], tracks: [], artists: [], awards: [],
-  settings: { theme: "auto", glass: true, country: "KR", bayes: true, tidy: true, doSplit: [], alias: {}, artistName: {} }
+  settings: { theme: "auto", glass: true, country: "KR", bayes: true, tidy: true, doSplit: [], alias: {}, artistName: {}, hall: [] }
 };
 let ui = {
   view: "albums", q: "", albSort: "added", albFilter: "all",
@@ -987,6 +1150,9 @@ function normalize(d) {
   if (!out.settings.alias || typeof out.settings.alias !== "object") out.settings.alias = {};
   if (!out.settings.artistName || typeof out.settings.artistName !== "object") out.settings.artistName = {};
   delete out.settings.noSplit;
+  const hallSeen = new Set();
+  out.settings.hall = (Array.isArray(out.settings.hall) ? out.settings.hall : [])
+    .filter(h => h && h.id && !hallSeen.has(h.id) && hallSeen.add(h.id)).map(h => ({ id: h.id, note: String(h.note || "") }));
   const albums = Array.isArray(d) ? d : ((d && d.albums) || []);
   for (const a of albums) {
     const id = a.id || uid("a");
@@ -1629,6 +1795,7 @@ function render() {
   else if (ui.view === "artists") renderArtists();
   else if (ui.view === "awards") renderAwards();
   else renderStats();
+  Hall.refresh();
 }
 const hit = (s, q) => String(s || "").toLowerCase().includes(q);
 
@@ -1902,6 +2069,7 @@ function closeSheet() {
     el.scrim.classList.remove("show");
   }
   document.body.style.setProperty("--tint", "transparent");
+  Hall.refresh();
 }
 function renderSheet() {
   if (!ui.sheet) return;
@@ -2034,6 +2202,14 @@ function renderAlbumSheet() {
     </div>
 
     <div class="sec">
+      <h3>명예의 전당</h3>
+      ${hallEntry(a.id) ? `<div style="display:flex;gap:8px;align-items:center">
+        <input class="awNote" id="hallNote" style="flex:1;margin:0" placeholder="한 줄 소개" aria-label="한 줄 소개" value="${esc(hallEntry(a.id).note)}" autocomplete="off">
+        <button class="btn ghost" id="hallDel">삭제</button></div>`
+        : `<button class="btn" id="hallAdd">명예의 전당에 추가</button>`}
+    </div>
+
+    <div class="sec">
       <h3>시상 후보</h3>
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
         <select class="sel" id="nomCat" style="flex:1;min-width:170px">${catOptions("album")}</select>
@@ -2083,6 +2259,9 @@ function renderAlbumSheet() {
   };
   $("#refetch").onclick = () => refetchTracks(a);
   bindNomAdd("album", a.id);
+  if ($("#hallAdd")) $("#hallAdd").onclick = () => { hallAdd(a.id); renderSheet(); toast("명예의 전당에 추가했습니다"); };
+  if ($("#hallDel")) $("#hallDel").onclick = () => { hallRemove(a.id); renderSheet(); toast("명예의 전당에서 삭제했습니다"); };
+  if ($("#hallNote")) $("#hallNote").oninput = (e) => { const h = hallEntry(a.id); if (h) { h.note = e.target.value; save(); } };
   if ($("#getDate")) $("#getDate").onclick = async () => {
     const dh0 = $("#dHint");
     if (dh0) dh0.innerHTML = `<span class="spin"></span> 가져오는 중…`;
@@ -3231,6 +3410,7 @@ function closeDlg() {
   el.dlg.classList.remove("show");
   if (!ui.sheet) { el.scrim.classList.remove("show"); document.body.classList.remove("modal"); }
   ui.dlg = null;
+  Hall.refresh();
 }
 let addState = { tab: "album", results: [], busy: false, err: "", editing: null, artists: [], picked: null, albums: null, sel: new Set(), aterm: "" };
 
@@ -3944,6 +4124,11 @@ async function ingest(incoming, name) {
     if (cur) { if (isNum(ar.rating)) cur.rating = ar.rating; if (ar.note) cur.note = ar.note; }
     else db.artists.push(ar);
   }
+  for (const h of inc.settings.hall) {
+    const id = idMap.get(h.id), cur = hallEntry(id);
+    if (!id) continue;
+    if (!cur) hallList().push({ id, note: h.note }); else if (h.note) cur.note = h.note;
+  }
   db = normalize(db);
   save(true); render();
   if (ui.sheet) renderSheet();
@@ -4123,6 +4308,7 @@ el.scrim.onclick = () => {
 };
 $("#q").addEventListener("input", (e) => { ui.q = e.target.value; render(); });
 $$("#topSeg button, .tabbar button").forEach(b => b.onclick = () => {
+  if (b.dataset.view === "hall") return Hall.open();
   ui.view = b.dataset.view;
   window.scrollTo({ top: 0 });
   render();
@@ -4171,12 +4357,14 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
     if (el.dlg.classList.contains("show")) closeDlg();
     else if (ui.sheet) closeSheet();
+    else if (Hall.on) Hall.esc();
     else el.menu.classList.remove("open");
     return;
   }
   if (typing) return;
   if (e.key === "/") { e.preventDefault(); $("#q").focus(); }
   else if (e.key.toLowerCase() === "n") { e.preventDefault(); openAdd(); }
+  else if (e.key === "6") Hall.open();
   else if (["1", "2", "3", "4", "5"].includes(e.key)) {
     ui.view = ["albums", "tracks", "artists", "stats", "awards"][+e.key - 1];
     render();
@@ -4193,6 +4381,403 @@ document.addEventListener("visibilitychange", () => {
   else if (ghOn() && now() - gh.lastSync > 20000) pull(true);
 });
 window.addEventListener("online", () => { if (ghOn()) pull(true); });
+
+/* ==================== 명예의 전당 ====================
+   직접 고른 앨범만 거는 전체 화면 전시. 보는 방식은 전시관·포스터·레코드 세 가지.
+   settings.hall = [{id, note}] (거는 순서), settings.hallLook = "wall" | "poster" | "record".
+   settings 안에 두는 이유: 예전 버전 화면이 열린 기기에서 저장해도 이 값은 지워지지 않는다. */
+const HALL_LOOKS = [["wall", "전시관"], ["poster", "포스터"], ["record", "레코드"]];
+const hallList = () => db.settings.hall;
+const hallEntry = (id) => hallList().find(h => h.id === id);
+function hallAdd(id) { mark("명예의 전당에 추가"); hallList().push({ id, note: "" }); save(); }
+function hallRemove(id) { mark("명예의 전당에서 삭제"); db.settings.hall = hallList().filter(h => h.id !== id); save(); }
+
+const Hall = (() => {
+  const root = $("#hall"), body = $(".hbody", root), sw = $(".hsw", root);
+  const reduce = matchMedia("(prefers-reduced-motion:reduce)"), coarse = matchMedia("(pointer:coarse)");
+  const W = () => root.clientWidth, Hh = () => root.clientHeight, small = () => W() <= 760;
+  let on = false, cur = -1, items = [], sig = "", zoomed = null, back = null, io = null, ctl = null;
+  const covered = () => !!ui.sheet || el.dlg.classList.contains("show");
+
+  /* ---------- 자료 ---------- */
+  const look = () => HALL_LOOKS.some(l => l[0] === db.settings.hallLook) ? db.settings.hallLook : "wall";
+  const title = (a) => dispT(a.title).replace(/\s*[([](deluxe|expanded)[^)\]]*[)\]]\s*$/i, "") || a.title;
+  const year = (a) => a.year || (a.date || "").slice(0, 4);
+  const big = (u) => u.replace(/\/\d+x\d+(bb)?(\.\w+)$/, "/1000x1000bb$2");
+  const art = (a) => a.cover
+    ? `<img src="${esc(big(a.cover))}" alt="" draggable="false" data-t="${esc(title(a))}" data-a="${esc(a.artist)}" onerror="coverFail(this)">`
+    : `<div class="ph" style="background:${fauxCover(a.title, a.artist)}">${esc(title(a))}</div>`;
+  const score = (a) => isNum(a.rating) ? `<span class="hsc">${fmt(a.rating)}</span>` : "";
+  const note = (h) => h.note.trim() ? `<p class="hnt">${esc(h.note.trim())}</p>` : "";
+
+  /* 커버의 대표색(oklch 색상·채도). 못 읽으면 제목으로 정한 색을 쓴다. */
+  const tones = new Map();
+  function tone(a, cb) {
+    const key = a.cover || a.id;
+    if (tones.has(key)) return cb(tones.get(key));
+    const done = (t) => { tones.set(key, t); cb(t); };
+    const faux = () => done({ h: seedHue(a.title + a.artist), c: .06 });
+    if (!a.cover) return faux();
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.onerror = faux;
+    img.onload = () => {
+      try {
+        const c = document.createElement("canvas"), N = 48;
+        c.width = c.height = N;
+        const g = c.getContext("2d", { willReadFrequently: true });
+        g.drawImage(img, 0, 0, N, N);
+        done(mainTone(g.getImageData(0, 0, N, N).data));
+      } catch (e) { faux(); }
+    };
+    img.src = a.cover.replace(/\/\d+x\d+(bb)?(\.\w+)$/, "/200x200bb$2");
+  }
+  function mainTone(d) {
+    const box = new Map();
+    for (let i = 0; i < d.length; i += 4) {
+      const k = (d[i] >> 5) << 6 | (d[i + 1] >> 5) << 3 | d[i + 2] >> 5, b = box.get(k) || [0, 0, 0, 0];
+      b[0] += d[i]; b[1] += d[i + 1]; b[2] += d[i + 2]; b[3]++; box.set(k, b);
+    }
+    let best = null;
+    for (const [r, g, b, n] of box.values()) {
+      const [l, c, h] = oklch(r / n, g / n, b / n);
+      const w = Math.pow(n * 4 / d.length, .6) * (c + .01) * (l > .18 && l < .95 ? 1 : .3);
+      if (!best || w > best.w) best = { w, h: Math.round(h), c: Math.min(c, .16) };
+    }
+    return { h: best.h, c: best.c };
+  }
+  function oklch(...rgb) {
+    const [r, g, b] = rgb.map(v => (v /= 255) <= .04045 ? v / 12.92 : Math.pow((v + .055) / 1.055, 2.4));
+    const l = Math.cbrt(.4122214708 * r + .5363325363 * g + .0514459929 * b), m = Math.cbrt(.2119034982 * r + .6806995451 * g + .1073969566 * b), s = Math.cbrt(.0883024619 * r + .2817188376 * g + .6299787005 * b);
+    const A = 1.9779984951 * l - 2.428592205 * m + .4505937099 * s, B = .0259040371 * l + .7827717662 * m - .808675766 * s;
+    return [.2104542553 * l + .793617785 * m - .0040720468 * s, Math.hypot(A, B), (Math.atan2(B, A) * 180 / Math.PI + 360) % 360];
+  }
+
+  /* ---------- 전시관 ---------- */
+  function wall() {
+    const Z = [58, 42, 48, 38, 54, 40, 46, 38, 52, 42, 48, 56], M = [78, 66, 72, 62, 78, 66, 70, 62, 76, 66, 70, 78];
+    body.innerHTML = `<div id="hA"><div class="hwallbg"></div><div class="hfloor"></div><div class="hwall">
+      <header class="hintro"><h1>명예의<br>전당</h1><p>앨범 ${items.length}장</p></header>
+      ${items.map(({ h, a }, i) => `<article class="hpiece" data-i="${i}"><div class="hhold"><div class="hbeam"></div>
+        <button class="hfr" aria-label="${esc(title(a))} 크게 보기">${art(a)}</button><div class="hrefl" aria-hidden="true">${art(a)}</div>
+        <div class="hplq"><h2>${esc(title(a))}</h2><p>${esc(a.artist)}${year(a) ? `<br>${esc(year(a))}` : ""}</p>${score(a)}${note(h)}</div></div></article>`).join("")}
+      <div class="hend"></div></div></div>`;
+    const box = $("#hA"), w = $(".hwall", body), pcs = $$(".hpiece", body);
+    let near = -2, tgt = null, raf = 0, dg = null, moved = 0, aim = null, at0 = 0;
+    const mid = (p) => { const r = $(".hfr", p).getBoundingClientRect(); return r.left + r.width / 2; };
+    const size = () => pcs.forEach((p, i) => p.style.setProperty("--z", small() ? `min(${M[i % 12]}cqw,46cqh)` : `min(${Z[i % 12]}cqh,44cqw)`));
+    const see = () => {
+      let b = 0, bd = Infinity;
+      pcs.forEach((p, i) => { const d = Math.abs(mid(p) - W() / 2); if (d < bd) { bd = d; b = i; } });
+      const n = w.scrollLeft < W() * .12 ? -1 : b;
+      if (n === near) return;
+      near = cur = n;
+      const k = Math.max(0, n);
+      pcs.forEach((p, i) => p.classList.toggle("near", i === k));
+      tone(items[k].a, t => {
+        if (near !== n) return;
+        box.style.setProperty("--H", t.h); box.style.setProperty("--K", Math.min(1.05, t.c / .08).toFixed(2));
+      });
+    };
+    const glide = () => {
+      raf = 0;
+      if (tgt === null || !w.isConnected) return;
+      const d = tgt - w.scrollLeft, from = w.scrollLeft;
+      if (Math.abs(d) < 1.2) { tgt = null; return; }
+      w.scrollLeft += d * .14 + Math.sign(d) * .6;
+      if (w.scrollLeft === from) { tgt = null; return; }
+      raf = requestAnimationFrame(glide);
+    };
+    const go = (x, now) => {
+      x = Math.max(0, Math.min(w.scrollWidth - W(), x));
+      if (now || reduce.matches) { tgt = null; w.scrollLeft = x; return; }
+      if (coarse.matches) return w.scrollTo({ left: x, behavior: "smooth" });
+      tgt = x; if (!raf) raf = requestAnimationFrame(glide);
+    };
+    const to = (i, now) => go(i < 0 ? 0 : w.scrollLeft + mid(pcs[Math.min(i, pcs.length - 1)]) - W() / 2 + (small() ? 0 : 120), now);
+    w.addEventListener("scroll", see, { passive: true });
+    w.addEventListener("wheel", (e) => {
+      if (e.ctrlKey || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) { tgt = null; return; }
+      e.preventDefault(); go((tgt ?? w.scrollLeft) + e.deltaY * (e.deltaMode ? 40 : 1.5));
+    }, { passive: false });
+    w.addEventListener("pointerdown", (e) => { moved = 0; if (e.pointerType === "mouse" && e.button === 0) { dg = { x: e.clientX, l: e.clientX, s: w.scrollLeft, v: 0 }; tgt = null; } });
+    const move = (e) => {
+      if (!dg) return;
+      moved = Math.max(moved, Math.abs(e.clientX - dg.x)); dg.v = dg.l - e.clientX; dg.l = e.clientX;
+      if (moved > 4) w.classList.add("drag");
+      w.scrollLeft = dg.s + dg.x - e.clientX;
+    };
+    const up = () => { if (!dg) return; const v = dg.v; dg = null; w.classList.remove("drag"); if (moved > 5) go(w.scrollLeft + v * 12); };
+    pcs.forEach((p, i) => {
+      $(".hfr", p).onclick = () => { if (moved > 5) return; near === i ? zoom(i, $(".hfr", p)) : to(i); };
+      $(".hfr", p).onfocus = () => { if ($(".hfr", p).matches(":focus-visible")) to(i); };
+    });
+    const at = cur;
+    size(); to(at, true); see();
+    return { move, up, step: (d) => { const t = performance.now(); aim = Math.max(-1, Math.min(pcs.length - 1, (aim !== null && t - at0 < 700 ? aim : near) + d)); at0 = t; to(aim); }, open: () => near < 0 ? to(0) : zoom(near, $(".hfr", pcs[near])), size: () => { const k = near; size(); to(k, true); } };
+  }
+
+  /* ---------- 포스터 ---------- */
+  const poster = ({ h, a }) => `<article class="hpos"><div class="htx"><div class="htp"><span>${esc(a.artist)}</span><span>${esc(year(a))}</span></div>
+    <div class="hfit"><h2>${title(a).split(" ").map(x => x.length < 16 ? `<span class="w">${esc(x)}</span>` : esc(x)).join(" ")}</h2></div>
+    <div class="hbt"><div>${note(h)}<button class="hbtn" data-id="${esc(a.id)}">앨범 보기</button></div>${score(a)}</div></div><div class="him">${art(a)}</div></article>`;
+  function dress(p, a) {
+    tone(a, t => { p.style.setProperty("--h", t.h); p.style.setProperty("--c", Math.min(.12, t.c).toFixed(3)); });
+    $(".hbtn", p).onclick = () => openSheet("album", a.id);
+  }
+  /* 제목을 칸에 꽉 차는 가장 큰 글자로 맞춘다. 단어는 중간에서 끊지 않는다. */
+  function fit(p) {
+    const b = $(".hfit", p), t = $("h2", p);
+    let lo = 18, hi = Math.min(W() * .16, 230);
+    for (let k = 0; k < 11; k++) {
+      const m = (lo + hi) / 2;
+      t.style.fontSize = m + "px";
+      if (t.scrollWidth <= b.clientWidth && t.offsetHeight <= b.clientHeight) lo = m; else hi = m;
+    }
+    t.style.fontSize = Math.floor(lo * .97) + "px";
+    t.style.overflowWrap = lo < 19 ? "anywhere" : "";
+  }
+  function posters() {
+    body.innerHTML = `<div id="hB">${items.map(poster).join("")}</div>`;
+    const box = $("#hB"), ps = $$(".hpos", box);
+    ps.forEach((p, i) => { dress(p, items[i].a); fit(p); });
+    const to = (i, now) => box.scrollTo({ top: Math.max(0, Math.min(ps.length - 1, i)) * Hh(), behavior: now || reduce.matches ? "instant" : "smooth" });
+    cur = Math.max(0, cur);
+    let aim = 0, at0 = 0;
+    to(cur, true);
+    io = new IntersectionObserver(es => es.forEach(e => e.target.classList.toggle("seen", e.intersectionRatio > .45)), { root: box, threshold: [0, .45, .9] });
+    ps.forEach(p => io.observe(p));
+    box.addEventListener("scroll", () => { cur = Math.round(box.scrollTop / Hh()); }, { passive: true });
+    return { step: (d) => { const t = performance.now(); aim = Math.max(0, Math.min(ps.length - 1, (t - at0 < 700 ? aim : cur) + d)); at0 = t; to(aim); }, open: () => openSheet("album", items[cur].a.id), size: () => { const k = cur; ps.forEach(fit); to(k, true); } };
+  }
+  /* 전시관·레코드에서 고른 커버가 화면 가득 포스터로 펼쳐진다 */
+  function zoom(i, from) {
+    const z = document.createElement("div");
+    z.className = "hzoom"; z.tabIndex = -1; z.innerHTML = poster(items[i]);
+    root.append(z); zoomed = { el: z, from };
+    const p = $(".hpos", z);
+    dress(p, items[i].a); fit(p); sw.inert = body.inert = true; sw.style.visibility = "hidden";
+    requestAnimationFrame(() => p.classList.add("seen"));
+    if (!reduce.matches) fly(z, from);
+    z.focus({ preventScroll: true });
+  }
+  /* 커버는 제자리에서 날아가고, 배경과 글은 그 뒤에서 나타난다 */
+  function fly(z, from, out) {
+    const p = $(".hpos", z), im = $(".him", p), a = from.getBoundingClientRect(), b = im.getBoundingClientRect();
+    const o = { duration: out ? 380 : 560, easing: "cubic-bezier(.3,.75,.2,1)", direction: out ? "reverse" : "normal", fill: "both" };
+    if (out) o.easing = "cubic-bezier(.7,0,.6,.4)";
+    from.style.visibility = "hidden";
+    im.style.transformOrigin = "0 0";
+    p.animate([{ backgroundColor: "transparent" }, { backgroundColor: getComputedStyle(p).backgroundColor }], o);
+    $(".htx", p).animate([{ opacity: 0 }, { opacity: 0, offset: .35 }, { opacity: 1 }], o);
+    const m = im.animate([{ transform: `translate(${a.left - b.left}px,${a.top - b.top}px) scale(${a.width / b.width},${a.height / b.height})` }, { transform: "none" }], o);
+    m.onfinish = () => { from.style.visibility = ""; if (out) z.remove(); else z.getAnimations({ subtree: true }).forEach(x => { if (!(x instanceof CSSTransition)) x.cancel(); }); };
+  }
+  function unzoom(now) {
+    if (!zoomed) return;
+    const { el: z, from } = zoomed;
+    zoomed = null; sw.inert = body.inert = false; sw.style.visibility = ""; from.style.visibility = "";
+    if (now || reduce.matches || !from.isConnected) z.remove();
+    else { z.style.pointerEvents = "none"; fly(z, from, true); }
+    if (!now) (from.focus && from.tabIndex >= 0 ? from : root).focus({ preventScroll: true });
+  }
+
+  /* ---------- 레코드 ---------- */
+  function records() {
+    body.innerHTML = `<div id="hC"><div class="hbk"></div><div class="hbk"></div><div class="hveil"></div><div class="hstage">
+      ${items.map(({ a }, i) => `<div class="hrec" data-i="${i}"><div class="hlp"><div class="dk"></div><div class="sh"></div><div class="lb">${art(a)}</div><div class="ho"></div></div>${art(a)}</div>`).join("")}</div>
+      <div class="hinf" aria-live="polite"></div></div>`;
+    const st = $(".hstage", body), recs = $$(".hrec", body), bks = $$(".hbk", body), inf = $(".hinf", body);
+    let bi = 0, sx = null, sn = 0, moved = 0, wt = 0, tm = 0, shown = -1;
+    const fill = ({ h, a }) => { inf.innerHTML = `<h2>${esc(title(a))}</h2><p>${[a.artist, year(a)].filter(Boolean).map(esc).join(" · ")}</p>${score(a)}${note(h)}`; };
+    const pick = (n, first) => {
+      n = Math.max(0, Math.min(items.length - 1, n));
+      if (n === shown && !first) return;
+      const fresh = n !== shown;
+      shown = cur = n;
+      const z = recs[0].offsetWidth, m = small();
+      recs.forEach((r, i) => {
+        const d = i - n, k = Math.abs(d), s = Math.sign(d);
+        r.classList.toggle("on", !d); r.style.zIndex = 50 - k; r.style.opacity = k > 4 ? 0 : 1; r.style.pointerEvents = k > 4 ? "none" : "";
+        const x = d ? s * (z * (m ? .86 : 1.2) + (k - 1) * z * .36) + (s > 0 ? z * (m ? .04 : .2) : 0) : -z * (m ? .2 : .25);
+        r.style.transform = `translate3d(${x}px,0,${d ? -z * .5 : 0}px) rotateY(${-s * 56}deg)`;
+      });
+      if (!fresh) return;
+      const a = items[n].a;
+      bi ^= 1;
+      bks[bi].style.backgroundImage = a.cover ? `url("${a.cover.replace(/["\\\n]/g, encodeURIComponent)}")` : fauxCover(a.title, a.artist);
+      bks[bi].classList.add("on"); bks[bi ^ 1].classList.remove("on");
+      clearTimeout(tm);
+      if (first) return fill(items[n]);
+      inf.classList.add("out");
+      tm = setTimeout(() => { fill(items[n]); inf.classList.remove("out"); }, 230);
+    };
+    st.addEventListener("pointerdown", (e) => { if (e.button) return; sx = e.clientX; sn = shown; moved = 0; });
+    st.addEventListener("wheel", (e) => {
+      if (e.ctrlKey) return;
+      e.preventDefault();
+      const t = performance.now(), d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+      if (t - wt < 170 || Math.abs(d) < 8) return;
+      wt = t; pick(shown + Math.sign(d));
+    }, { passive: false });
+    recs.forEach((r, i) => r.onclick = () => { if (moved > 6) return; i === shown ? zoom(i, r) : pick(i); });
+    pick(Math.max(0, cur), true);
+    return {
+      move: (e) => { if (sx === null) return; const d = sx - e.clientX; moved = Math.max(moved, Math.abs(d)); pick(sn + Math.round(d / (recs[0].offsetWidth * .4))); },
+      up: () => { sx = null; }, step: (d) => pick(shown + d), open: () => zoom(shown, recs[shown]), size: () => pick(shown, true)
+    };
+  }
+
+  /* ---------- 공통 ---------- */
+  const stamp = () => JSON.stringify([look(), db.settings.tidy, hallList().map(h => { const a = album(h.id); return a && [h, a.title, a.artist, a.cover, a.rating, a.year, a.date]; })]);
+  function draw() {
+    unzoom(true);
+    if (io) { io.disconnect(); io = null; }
+    items = hallList().map(h => ({ h, a: album(h.id) })).filter(x => x.a);
+    sig = stamp();
+    cur = Math.min(cur, items.length - 1);
+    $$("[data-look]", sw).forEach(b => { const y = b.dataset.look === look(); b.classList.toggle("on", y); b.setAttribute("aria-pressed", y); });
+    sw.hidden = !items.length;
+    if (!items.length) {
+      ctl = null;
+      body.innerHTML = `<div class="hempty"><h1>명예의<br>전당</h1><button class="hbtn">앨범 추가</button></div>`;
+      $(".hbtn", body).onclick = openHallEdit;
+      return;
+    }
+    ctl = { wall, poster: posters, record: records }[look()]();
+  }
+  const refresh = () => { if (on && !covered() && stamp() !== sig) draw(); };
+  const relay = () => { if (!on || !ctl) return; ctl.size(); if (zoomed) fit($(".hpos", zoomed.el)); };
+  function font() {
+    if ($("#hallFont")) return;
+    const l = document.createElement("link");
+    l.id = "hallFont"; l.rel = "stylesheet";
+    l.href = "https://cdn.jsdelivr.net/npm/pretendard@1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.css";
+    document.head.append(l);
+  }
+  function show() {
+    if (on) return;
+    on = true; cur = -1; back = document.activeElement;
+    font(); document.body.classList.add("hallon"); root.classList.add("show");
+    $$(".bar,#wrap,.tabbar").forEach(n => n.inert = true);
+    draw(); root.focus({ preventScroll: true });
+  }
+  function hide() {
+    if (!on) return;
+    on = false; unzoom(true);
+    document.body.classList.remove("hallon"); root.classList.remove("show");
+    $$(".bar,#wrap,.tabbar").forEach(n => n.inert = false);
+    setTimeout(() => { if (!on) { body.innerHTML = ""; ctl = null; } }, 400);
+    if (back && back.isConnected) back.focus({ preventScroll: true });
+    render();
+  }
+  /* 폰의 뒤로 가기로도 닫히도록 주소 이력을 한 칸 쓴다 */
+  function open() { if (on) return; history.pushState({ hall: 1 }, "", "#hall"); show(); }
+  function close() {
+    if (history.state && history.state.hall === 1) history.back();
+    else { history.replaceState(null, "", location.pathname + location.search); hide(); }
+  }
+  function link() { if (location.hash === "#hall" && !on) { history.replaceState({ hall: 2 }, "", "#hall"); show(); } }
+  addEventListener("popstate", () => {
+    if (history.state && history.state.hall) return show();
+    if (!on) return;
+    if (el.dlg.classList.contains("show")) closeDlg();
+    if (ui.sheet) closeSheet();
+    hide();
+  });
+  addEventListener("hashchange", link);
+  const esc_ = () => zoomed ? unzoom() : close();
+  $(".hx", root).onclick = esc_;
+  $(".hed", root).onclick = openHallEdit;
+  $$("[data-look]", sw).forEach(b => b.onclick = () => { if (look() === b.dataset.look) return; db.settings.hallLook = b.dataset.look; save(); draw(); });
+  addEventListener("pointermove", (e) => { if (on && ctl && ctl.move) ctl.move(e); });
+  for (const t of ["pointerup", "pointercancel"]) addEventListener(t, () => { if (on && ctl && ctl.up) ctl.up(); });
+  let rt = 0;
+  addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(relay, 80); });
+  if (document.fonts && document.fonts.addEventListener) document.fonts.addEventListener("loadingdone", () => {
+    if (on) $$(".hpos", root).forEach(fit);
+  });
+  /* 열려 있는 동안에는 바탕 화면의 단축키를 막고 화살표로 넘긴다 */
+  document.addEventListener("keydown", (e) => {
+    if (!on || covered() || e.metaKey || e.ctrlKey || e.altKey || e.key === "Tab" || e.key === "Escape") return;
+    e.stopPropagation();
+    if (!ctl || zoomed) return;
+    const d = { ArrowRight: 1, ArrowDown: 1, PageDown: 1, ArrowLeft: -1, ArrowUp: -1, PageUp: -1 }[e.key];
+    if (d) { e.preventDefault(); ctl.step(d); }
+    else if (e.key === "Enter" && document.activeElement === root) { e.preventDefault(); ctl.open(); }
+  }, true);
+  return { open, link, refresh, esc: esc_, get on() { return on; } };
+})();
+
+/* ---------- 명예의 전당 편집 ---------- */
+function openHallEdit() {
+  el.dlgTitle.textContent = "명예의 전당 편집";
+  el.dlgBody.innerHTML = `<label class="searchbox" style="width:100%;max-width:none;display:flex">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.2-3.2"/></svg>
+      <input id="hallQ" placeholder="추가할 앨범 검색" autocomplete="off" style="flex:1;width:100%"></label>
+    <div class="hsr" id="hallRes"></div><div class="hlist" id="hallRows"></div>`;
+  const q = $("#hallQ"), res = $("#hallRes"), rows = $("#hallRows");
+  const find = () => {
+    const s = q.value.trim().toLowerCase();
+    const list = !s ? [] : db.albums.filter(a => !hallEntry(a.id) && (hit(a.title, s) || hit(dispT(a.title), s) || hit(artistHay(a.artist), s))).slice(0, 8);
+    res.innerHTML = list.map(a => `<button class="hadd" data-id="${esc(a.id)}"><span class="art">${artHTML(a)}</span><span class="bd"><span class="t">${esc(dispT(a.title))}</span><span class="s">${esc(a.artist)}</span></span><b>추가</b></button>`).join("")
+      || (s ? `<p class="hint" style="margin:4px 2px 8px">찾은 앨범이 없습니다</p>` : "");
+    $$(".hadd", res).forEach(b => b.onclick = () => { hallAdd(b.dataset.id); find(); paint(); });
+  };
+  const paint = () => {
+    rows.innerHTML = hallList().filter(h => album(h.id)).map(h => {
+      const a = album(h.id);
+      return `<div class="hrow" data-id="${esc(h.id)}"><span class="awgrip" role="button" aria-label="끌어서 순서 변경"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="9" cy="5" r="1.9"/><circle cx="15" cy="5" r="1.9"/><circle cx="9" cy="12" r="1.9"/><circle cx="15" cy="12" r="1.9"/><circle cx="9" cy="19" r="1.9"/><circle cx="15" cy="19" r="1.9"/></svg></span>
+        <span class="art">${artHTML(a)}</span><div class="bd"><span class="t">${esc(dispT(a.title))}</span><input value="${esc(h.note)}" placeholder="한 줄 소개" aria-label="${esc(dispT(a.title))} 한 줄 소개" autocomplete="off"></div>
+        <button class="btn icon ghost" aria-label="${esc(dispT(a.title))} 삭제"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>`;
+    }).join("");
+    $$(".hrow", rows).forEach(r => {
+      const id = r.dataset.id;
+      $("input", r).oninput = (e) => { const h = hallEntry(id); if (h) { h.note = e.target.value; save(); } };
+      $(".btn", r).onclick = () => { hallRemove(id); paint(); find(); toast("삭제했습니다"); };
+      bindHallDrag($(".awgrip", r), r, rows);
+    });
+  };
+  q.oninput = find;
+  paint(); openDlg();
+  if (!hallList().length) q.focus();
+}
+function bindHallDrag(grip, row, rows) {
+  const box = el.dlgBody;
+  let pid = null, grab = 0, y = 0, raf = 0;
+  const place = () => {
+    row.style.transform = "";
+    const sibs = $$(".hrow", rows).filter(x => x !== row);
+    const next = sibs.find(x => { const r = x.getBoundingClientRect(); return y < r.top + r.height / 2; }) || null;
+    if (row.nextElementSibling !== next) rows.insertBefore(row, next);
+    row.style.transform = `translateY(${y - grab - row.getBoundingClientRect().top}px)`;
+  };
+  const tick = () => {
+    const r = box.getBoundingClientRect(), v = y < r.top + 50 ? -7 : y > r.bottom - 50 ? 7 : 0;
+    if (v) { box.scrollTop += v; place(); }
+    raf = requestAnimationFrame(tick);
+  };
+  const move = (e) => { if (e.pointerId === pid) { e.preventDefault(); y = e.clientY; place(); } };
+  const end = (e) => {
+    if (e.pointerId !== pid) return;
+    pid = null; cancelAnimationFrame(raf);
+    window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", end); window.removeEventListener("pointercancel", end);
+    row.classList.remove("dragging"); row.style.transform = ""; document.body.classList.remove("awdrag");
+    const order = $$(".hrow", rows).map(x => x.dataset.id), list = hallList(), known = list.filter(h => order.includes(h.id));
+    if (known.map(h => h.id).join() === order.join()) return;
+    mark("명예의 전당 순서 변경");
+    db.settings.hall = [...order.map(id => list.find(h => h.id === id)), ...list.filter(h => !order.includes(h.id))];
+    save();
+  };
+  grip.addEventListener("pointerdown", (e) => {
+    if (e.button || pid !== null) return;
+    e.preventDefault();
+    pid = e.pointerId; y = e.clientY; grab = y - row.getBoundingClientRect().top;
+    row.classList.add("dragging"); document.body.classList.add("awdrag");
+    window.addEventListener("pointermove", move, { passive: false }); window.addEventListener("pointerup", end); window.addEventListener("pointercancel", end);
+    raf = requestAnimationFrame(tick);
+  });
+}
 
 // 페이지에는 연결 메타와 직접 선택한 문단만 저장한다.
 const HubLinks = (() => {
@@ -4510,6 +5095,7 @@ const HubLinks = (() => {
   applyTheme();
   render();
   hubDeepLink();
+  Hall.link();
   if (!storageOK) toast("이 브라우저에 저장할 수 없습니다. 시크릿 모드라면 일반 창에서 열어 주세요.");
   else if (!ghOn() && (db.albums.length || db.tracks.length)) setSave(statusText());
 })();
