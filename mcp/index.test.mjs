@@ -147,6 +147,22 @@ test('국문 제목 조회: 사이트에서만, 앨범 번호로만, 제목만 �
   assert.equal(koTitles(''), null);
 });
 
+test('국문 제목 조회: 한국 스토어에 없으면 미국 스토어', async t => {
+  const calls = [];
+  let kr = 404;
+  t.mock.method(globalThis, 'fetch', async url => {
+    calls.push(url);
+    return url.includes('/kr/') ? new Response('', {status:kr})
+      : new Response('<script id=schema:music-album>{"name":"IVE SWITCH - EP","tracks":[{"name":"해야"}]}</script>');
+  });
+  const ask = () => worker.fetch(new Request('https://music.example/ko?id=7', {headers:{origin:'https://likelikelikeit.github.io'}}), {});
+  assert.equal((await (await ask()).json()).tracks[0].title, '해야');
+  assert.deepEqual(calls, ['kr', 'us'].map(s => `https://music.apple.com/${s}/album/7?l=ko`));
+  kr = 503;
+  assert.equal((await ask()).status, 502);
+  assert.equal(calls.length, 3);
+});
+
 test('국문 제목으로도 검색하고 역조회한다', async t => {
   t.mock.method(globalThis, 'fetch', async () => Response.json({albums:[], tracks:[
     {id:'t1', title:'Even if you leave,', titleKo:'자처', artist:'한로로'}, {id:'t2', title:'ELEVEN', artist:'IVE'}]}));
