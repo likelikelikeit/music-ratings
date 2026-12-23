@@ -8,6 +8,45 @@ const score = item => Number.isFinite(item.rating) ? item.rating : null;
 const array = value => Array.isArray(value) ? value : [];
 const cleanId = value => /^\d+$/.test(String(value)) ? String(value) : null;
 
+/* 애플 뮤직 한국어 페이지의 국문 제목. 공개 페이지의 제목만 돌려주므로 키 없이 사이트 주소로만 제한한다. */
+const SITE = 'https://likelikelikeit.github.io';
+const duration = value => {
+  const m = /^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/.exec(value ?? '');
+  return m ? ((+m[1] || 0) * 3600 + (+m[2] || 0) * 60 + (+m[3] || 0)) * 1000 : 0;
+};
+const lastId = url => /\/(\d+)(?:\?|$)/.exec(String(url ?? ''))?.[1] ?? null;
+export function koTitles(html) {
+  const at = html.indexOf('schema:music-album');
+  if (at < 0) return null;
+  const from = html.indexOf('>', at) + 1, to = html.indexOf('</script>', from);
+  if (!from || to < 0) return null;
+  const album = JSON.parse(html.slice(from, to));
+  return {
+    title: clip(album.name),
+    artists: [album.byArtist ?? []].flat().map(x => ({id:lastId(x.url), name:clip(x.name)})),
+    tracks: array(album.tracks).map(x => ({id:lastId(x.url), title:clip(x.name), ms:duration(x.duration)})),
+  };
+}
+async function korean(request, url) {
+  const headers = {'Access-Control-Allow-Origin':SITE, Vary:'Origin', 'Cache-Control':'no-store'};
+  const reply = (data, status = 200) => Response.json(data, {status, headers});
+  if (request.headers.get('origin') !== SITE) return reply({error:'forbidden'}, 403);
+  if (request.method !== 'GET') return reply({error:'method_not_allowed'}, 405);
+  const id = cleanId(url.searchParams.get('id'));
+  if (!id || id.length > 15) return reply({error:'bad_id'}, 400);
+  try {
+    const page = await fetch(`https://music.apple.com/kr/album/${id}?l=ko`, {headers:{'User-Agent':'Mozilla/5.0', 'Accept-Language':'ko-KR'},
+      cf:{cacheEverything:true, cacheTtlByStatus:{'200-299':86400, '400-599':0}}});
+    if (page.status === 404) return reply({error:'album_not_found'}, 404);
+    if (!page.ok) return reply({error:'apple_unavailable'}, 502);
+    const data = koTitles(await page.text());
+    return data ? reply(data) : reply({error:'album_not_found'}, 404);
+  } catch (error) {
+    console.error('국문 제목 조회 실패:', error instanceof Error ? error.message : 'unknown');
+    return reply({error:'apple_unavailable'}, 502);
+  }
+}
+
 async function authorize(request, env) {
   const key = env.MCP_KEY, auth = request.headers.get('authorization') ?? '';
   if (!key || !auth.startsWith('Bearer ')) return false;
@@ -59,7 +98,7 @@ export function prepare(data) {
         artistKey:key, artistKeys:[key], rating:null, cover});
       else if (!artists.get(key).cover && cover) artists.get(key).cover = cover;
     }
-    return {id:item.id, kind, title:clip(item.title), artist, artistKey:artistKeys[0] || '', artistKeys, rating:score(item),
+    return {id:item.id, kind, title:clip(item.title), ...(item.titleKo ? {titleKo:clip(item.titleKo)} : {}), artist, artistKey:artistKeys[0] || '', artistKeys, rating:score(item),
       year:item.year || album?.year, genre:item.genre || album?.genre, review:clip(item.review || item.note),
       cover, appleId:cleanId(item.appleId), updatedAt:updated(item)};
   }
@@ -92,6 +131,7 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url), q = url.searchParams;
     if (url.pathname === '/health') return json({ok:true});
+    if (url.pathname === '/ko') return korean(request, url);
     if (!(await authorize(request, env))) return json({error:'unauthorized'}, 401);
     if (request.method !== 'GET') return json({error:'method_not_allowed'}, 405);
     const detail = /^\/api\/records\/(album|track|artist)$/.exec(url.pathname);
@@ -114,7 +154,7 @@ export default {
         const exact = records.filter(item => item.appleId === q.get('appleId'));
         if (exact.length === 1) return json({item:exact[0]});
         const title = akey(q.get('title'));
-        const matches = records.filter(item => title && artist && akey(item.title) === title
+        const matches = records.filter(item => title && artist && (akey(item.title) === title || akey(item.titleKo) === title)
           && (item.artistKeys ?? [item.artistKey]).includes(artist));
         return json({item:matches.length === 1 ? matches[0] : null});
       }
@@ -122,7 +162,7 @@ export default {
       const query = String(q.get('q') ?? '').normalize('NFKC').toLowerCase().trim();
       const limit = Math.max(1, Math.min(80, Number(q.get('limit')) || 40));
       const matching = records.filter(item => (!artist || (item.artistKeys ?? [item.artistKey]).includes(artist))
-        && (!query || [item.title, item.artist, item.genre].some(value => String(value ?? '').normalize('NFKC').toLowerCase().includes(query))));
+        && (!query || [item.title, item.titleKo, item.artist, item.genre].some(value => String(value ?? '').normalize('NFKC').toLowerCase().includes(query))));
       if (artist) {
         matching.sort((a, b) => (b.rating ?? -1) - (a.rating ?? -1));
         const items = selected.flatMap(type => matching.filter(item => item.kind === type).slice(0, 8));

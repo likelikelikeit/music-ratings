@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import worker, {prepare} from './index.mjs';
+import worker, {prepare, koTitles} from './index.mjs';
 
 test('허브 음악 API의 인증, 기존 데이터, 별칭 및 Apple Music 역조회', async t => {
   const data = {
@@ -120,4 +120,40 @@ test('GITHUB_TOKEN 누락 시 502 반환 및 타이밍 안전 인증 검증', as
   assert.equal(noTok.status, 502);
   assert.equal((await noTok.json()).error, 'data_unavailable');
   assert.equal(fetchMock.mock.callCount(), 0);
+});
+
+test('국문 제목 조회: 사이트에서만, 앨범 번호로만, 제목만 반환', async t => {
+  const ld = {name:'이상비행 - EP', byArtist:[{name:'한로로', url:'https://music.apple.com/kr/artist/x/99'}],
+    tracks:[{name:'자처', url:'https://music.apple.com/kr/song/x/12', duration:'PT3M5S', audio:{contentUrl:'secret'}}]};
+  let status = 200, body = '<script id=schema:music-album type="application/ld+json">' + JSON.stringify(ld) + '</script>';
+  const calls = [];
+  t.mock.method(globalThis, 'fetch', async url => { calls.push(url); return new Response(body, {status}); });
+  t.mock.method(console, 'error', () => {});
+  const ask = (path, origin = 'https://likelikelikeit.github.io', method = 'GET') =>
+    worker.fetch(new Request('https://music.example' + path, {method, headers:origin ? {origin} : {}}), {});
+  const ok = await ask('/ko?id=31');
+  assert.equal(ok.headers.get('access-control-allow-origin'), 'https://likelikelikeit.github.io');
+  assert.deepEqual(await ok.json(), {title:'이상비행 - EP', artists:[{id:'99', name:'한로로'}], tracks:[{id:'12', title:'자처', ms:185000}]});
+  assert.deepEqual(calls, ['https://music.apple.com/kr/album/31?l=ko']);
+  assert.equal((await ask('/ko?id=31', 'https://evil.example')).status, 403);
+  assert.equal((await ask('/ko?id=31', null)).status, 403);
+  assert.equal((await ask('/ko?id=31/../../x')).status, 400);
+  assert.equal((await ask('/ko?id=31', undefined, 'POST')).status, 405);
+  assert.equal(calls.length, 1);
+  body = '<html></html>'; assert.equal((await ask('/ko?id=32')).status, 404);
+  status = 404; assert.equal((await (await ask('/ko?id=33')).json()).error, 'album_not_found');
+  status = 503; assert.equal((await ask('/ko?id=34')).status, 502);
+  status = 200; body = '<script id=schema:music-album>{bad</script>'; assert.equal((await ask('/ko?id=35')).status, 502);
+  assert.equal(koTitles(''), null);
+});
+
+test('국문 제목으로도 검색하고 역조회한다', async t => {
+  t.mock.method(globalThis, 'fetch', async () => Response.json({albums:[], tracks:[
+    {id:'t1', title:'Even if you leave,', titleKo:'자처', artist:'한로로'}, {id:'t2', title:'ELEVEN', artist:'IVE'}]}));
+  const env = {MCP_KEY:'k', GITHUB_TOKEN:'g', DATA_REPO:'test/ko'};
+  const get = async path => (await worker.fetch(new Request('https://music.example' + path, {headers:{authorization:'Bearer k'}}), env)).json();
+  const found = (await get('/api/records?kind=track&q=' + encodeURIComponent('자처'))).items;
+  assert.deepEqual(found.map(x => [x.id, x.title, x.titleKo]), [['t1', 'Even if you leave,', '자처']]);
+  assert.equal((await get('/api/apple?' + new URLSearchParams({kind:'track', appleId:'5', title:'자처', artist:'한로로'}))).item.id, 't1');
+  assert.equal('titleKo' in (await get('/api/records/track?id=t2')).item, false);
 });
