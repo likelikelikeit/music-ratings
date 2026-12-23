@@ -35,12 +35,16 @@ async function korean(request, url) {
   const id = cleanId(url.searchParams.get('id'));
   if (!id || id.length > 15) return reply({error:'bad_id'}, 400);
   try {
-    const page = await fetch(`https://music.apple.com/kr/album/${id}?l=ko`, {headers:{'User-Agent':'Mozilla/5.0', 'Accept-Language':'ko-KR'},
-      cf:{cacheEverything:true, cacheTtlByStatus:{'200-299':86400, '400-599':0}}});
-    if (page.status === 404) return reply({error:'album_not_found'}, 404);
-    if (!page.ok) return reply({error:'apple_unavailable'}, 502);
-    const data = koTitles(await page.text());
-    return data ? reply(data) : reply({error:'album_not_found'}, 404);
+    // 앨범 번호가 한국 스토어에 없으면 미국 스토어의 한국어 페이지를 본다.
+    for (const store of ['kr', 'us']) {
+      const page = await fetch(`https://music.apple.com/${store}/album/${id}?l=ko`, {headers:{'User-Agent':'Mozilla/5.0', 'Accept-Language':'ko-KR'},
+        cf:{cacheEverything:true, cacheTtlByStatus:{'200-299':86400, '400-599':0}}});
+      if (page.status === 404) continue;
+      if (!page.ok) return reply({error:'apple_unavailable'}, 502);
+      const data = koTitles(await page.text());
+      if (data) return reply(data);
+    }
+    return reply({error:'album_not_found'}, 404);
   } catch (error) {
     console.error('국문 제목 조회 실패:', error instanceof Error ? error.message : 'unknown');
     return reply({error:'apple_unavailable'}, 502);
