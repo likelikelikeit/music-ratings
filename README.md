@@ -3,6 +3,7 @@
 
 - 앨범 `#album=<id>`, 곡 `#track=<id>`, 아티스트 `#artist=<key>` 주소로 상세 창을 연다.
 - 앨범과 곡 창의 모양은 메뉴의 `설정`에서 바꾼다. `settings.winLook`에 `split`(두 칸, 기본)·`tabs`(탭)·`cover`(큰 커버)·`jacket`(재킷)을 저장한다. 내용과 동작은 `renderRecSheet` 하나이고 모양마다 배치만 다르다.
+- `설정`의 `리퀴드 글래스`(`settings.winGlass`, 기본 꺼짐)를 켜면 창이 뒤 화면을 비춘다. 가장자리 굴절은 크로미움에서만 보이고 다른 브라우저는 흐림만 쓴다.
 - 점수 슬라이더 모양도 `설정`에서 바꾼다. `settings.slider`에 `SLIDERS`의 열쇠(`fader`·`bar`·`hatch`·`wave`·`meter`·`dial`·`record`·`string`·`piano`·`staff`·`number`·`fill`)를 저장하고, 없으면 `record`다. `wave`는 장식 무늬이고 음원 파형이 아니다.
 - 연결된 문서와 문단 선택은 Tailscale에서 형진 기기로 확인될 때 표시한다. 앱 설정과 상세의 허브 연결 설정은 브라우저에 저장한 같은 주소를 쓴다.
 - 앨범·곡·아티스트에 `hubRefs`를 선택적으로 저장한다. 각 연결은 `path`, `title`, `folder`, `docKind`, `updatedAt`, `importedAt`을 쓴다. 미리보기는 저장하지 않으며 선택한 발췌만 기존 평·메모로 저장한다.
