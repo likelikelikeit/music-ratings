@@ -144,14 +144,18 @@ select.sel{background:var(--field);border:none;border-radius:9px;padding:6px 10p
 .score input{position:absolute;inset:0;width:100%;height:100%;border:none;border-radius:9px;background:var(--elev);text-align:center;
   font-size:14.5px;font-weight:680;font-variant-numeric:tabular-nums;outline:none;z-index:2;padding:0;
   box-shadow:0 0 0 2px color-mix(in srgb,var(--accent) 55%,transparent)}
-.rangewrap{position:relative;display:flex;align-items:center;height:30px;flex:1;min-width:100px}
-input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:6px;border-radius:99px;background:var(--rt,var(--field));outline:none;margin:0;touch-action:pan-y}
-input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:22px;height:22px;border-radius:50%;background:#fff;cursor:grab;
-  box-shadow:0 1px 4px rgba(0,0,0,.28),0 0 0 .5px rgba(0,0,0,.06);transition:transform .12s}
-input[type=range]:active::-webkit-slider-thumb{transform:scale(1.14);cursor:grabbing}
-input[type=range]::-moz-range-thumb{width:22px;height:22px;border:none;border-radius:50%;background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.28)}
-[data-theme="dark"] input[type=range]::-webkit-slider-thumb{background:#f5f5f7}
-[data-theme="dark"] input[type=range]::-moz-range-thumb{background:#f5f5f7}
+.rangewrap{position:relative;display:flex;align-items:center;flex:1;min-width:100px}
+/* 점수 슬라이더: 모양은 settings.slider 열두 가지. 색은 currentColor, 노브 둘레는 --sbg */
+.sld{flex:1;min-width:0;height:44px;cursor:ew-resize;touch-action:pan-y;user-select:none;-webkit-user-select:none;outline:none;border-radius:6px}
+.sld:focus-visible{box-shadow:0 0 0 2px color-mix(in srgb,var(--accent) 60%,transparent)}
+.sld svg,.st-tile svg{display:block;width:100%;height:100%;overflow:visible;pointer-events:none}
+.sb{fill:var(--sbg,var(--elev))}.so{stroke:var(--sbg,var(--elev))}
+.sld.k-number{height:28px;opacity:0;transition:opacity .25s}
+.sld.k-number.drag,.sld.k-number:focus-visible,.win:has(.bigscore.dragging) .sld.k-number{opacity:1}
+.rangewrap:has(.k-fill){display:none}
+.s-fill{position:absolute;inset:0 auto 0 0;width:0;pointer-events:none;border-right:3px solid;background:color-mix(in srgb,currentColor 17%,transparent)}
+.raterow.filling{position:relative;overflow:hidden;min-height:80px;padding:12px 18px;border-radius:14px;background:var(--sunken)}
+.filling{touch-action:pan-y;cursor:ew-resize;user-select:none;-webkit-user-select:none}
 
 /* 큰 점수(앨범 헤더) */
 .bigscore{display:flex;align-items:baseline;gap:2px;font-size:46px;font-weight:680;letter-spacing:-.045em;font-variant-numeric:tabular-nums;
@@ -183,6 +187,34 @@ body.modal .tabbar{opacity:0;pointer-events:none;transition:opacity .2s}
 .sheet-close .btn{pointer-events:auto;background:color-mix(in srgb,var(--elev) 55%,transparent);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);box-shadow:0 1px 4px rgba(0,0,0,.12)}
 .sheet-body{padding:0 26px 40px}
 .win:not(.plain)>.sheet-close{display:none}
+/* 설정 */
+.win.set{width:860px;height:640px;overflow:hidden}
+.set>.sheet-close{position:absolute;right:0;top:0}
+.set>.sheet-body{display:grid;grid-template:minmax(0,1fr)/190px minmax(0,1fr);height:100%;padding:0}
+.st-nav{padding:22px 12px;border-right:.5px solid var(--sep);display:flex;flex-direction:column;gap:2px;background:color-mix(in srgb,var(--sunken) 45%,transparent)}
+.st-nav h1{font-size:19px;font-weight:720;letter-spacing:-.03em;margin:0 12px 14px}
+.st-nav button{padding:9px 12px;border-radius:10px;text-align:left;font-size:14.5px;font-weight:530;white-space:nowrap}
+.st-nav button:hover{background:var(--chip)}
+.st-nav button.on{background:var(--chip-h);font-weight:640}
+.st-body{overflow-y:auto;overscroll-behavior:contain;margin-top:56px;padding:4px 28px 32px}
+.st-body h3{font-size:13px;font-weight:600;color:var(--text-2);margin:26px 0 10px}
+.st-row{display:flex;align-items:center;justify-content:space-between;gap:16px;width:100%;min-height:52px;padding:8px 0;border-bottom:.5px solid var(--sep);font-size:14.5px;text-align:left}
+.st-row:last-child{border:0}
+button.st-row:hover{color:var(--accent)}
+button.st-row::after{content:"";width:8px;height:8px;margin-right:4px;border:solid var(--text-3);border-width:1.8px 1.8px 0 0;transform:rotate(45deg);flex:none}
+button.st-row[role=switch]:hover{color:inherit}
+button.st-row[role=switch]::after{width:44px;height:27px;margin:0;border:0;border-radius:99px;transform:none;background:radial-gradient(circle at 13.5px 50%,#fff 11px,transparent 11.6px) var(--chip-h);transition:background-color .2s}
+button.st-row[role=switch][aria-checked=true]::after{background:radial-gradient(circle at 30.5px 50%,#fff 11px,transparent 11.6px) #30b85a}
+.st-tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+.st-tiles.sl{grid-template-columns:repeat(3,1fr)}
+.st-tile{font-size:13px;font-weight:530;color:var(--text-2);display:block;text-align:center;min-width:0}
+.st-tile i{display:block;padding:14px;margin-bottom:7px;border-radius:12px;background:var(--sunken);--sbg:var(--sunken);color:var(--text);box-shadow:inset 0 0 0 .5px var(--sep);overflow:hidden;font-style:normal}
+.st-tiles.sl i{height:68px;padding:16px 14px}
+.st-tile:hover i{background:var(--chip);--sbg:var(--chip)}
+.st-tile.on{color:var(--text);font-weight:650}
+.st-tile.on i{box-shadow:0 0 0 2.5px var(--accent)}
+.st-demo{position:sticky;top:0;z-index:2;box-shadow:0 0 0 10px var(--elev);display:flex;align-items:center;gap:20px;min-height:92px;padding:14px 20px;margin-bottom:14px;border-radius:14px;overflow:hidden;background:var(--sunken);--sbg:var(--sunken)}
+.st-demo .bigscore{min-width:92px}
 .mark{font-size:12.5px;padding:3px 9px;border-radius:7px;background:var(--chip);font-variant-numeric:tabular-nums;font-weight:550}
 .mark:hover{background:var(--chip-h)}
 
@@ -236,18 +268,17 @@ body.noglass .w-wash{display:none}
 .v-split{width:960px;height:680px;}
 .v-split>.sheet-body{display:grid;grid-template:minmax(0,1fr)/360px minmax(0,1fr);height:100%;padding:0}
 .v-split .w-l{position:relative;display:flex;flex-direction:column;min-height:0;padding:28px;border-right:.5px solid var(--sep)}
-.v-split .w-l>:not(.w-wash){position:relative}
+.v-split .w-l>:not(.w-wash,.s-fill){position:relative}
 .v-split .w-cv{flex:0 1 auto;min-height:60px;align-self:center;width:auto;max-width:100%;border-radius:12px;box-shadow:0 14px 36px rgba(0,0,0,.24);margin-bottom:20px}
 .v-split .w-rate{margin-top:auto;padding-top:14px;display:grid;gap:8px}
 .v-split .w-r{overflow-y:auto;overscroll-behavior:contain;padding:0 24px 26px;display:flex;flex-direction:column;gap:18px}
 .v-split .w-tools{position:sticky;top:0;margin:0 -24px -8px;padding:16px 24px 8px;background:color-mix(in srgb,var(--elev) 94%,transparent)}
 .v-split .w-pop{right:24px;top:60px}
 /* 탭 */
-.v-tabs{width:760px;height:600px}
+.v-tabs{width:760px;height:620px}
 .v-tabs>.sheet-body{display:flex;flex-direction:column;height:100%;padding:0}
-.w-hd{position:relative;flex:none;padding:22px 26px 0}
-.w-hd .w-wash{bottom:15px}
-.w-hd>:not(.w-wash){position:relative}
+.w-hd{position:relative;flex:none;padding:22px 26px 10px}
+.w-hd>:not(.w-wash,.s-fill){position:relative}
 .v-tabs .w-row{display:flex;gap:22px;align-items:flex-end;margin-top:6px}
 .v-tabs .w-cv{width:172px;border-radius:12px;box-shadow:0 14px 36px rgba(0,0,0,.24)}
 .v-tabs .w-row>.bd{flex:1;min-width:0}
@@ -262,7 +293,7 @@ body.noglass .w-wash{display:none}
 .v-tabs .tracks.dbl{display:block;columns:2;column-gap:30px}
 .v-tabs .tracks.dbl .trow{break-inside:avoid}
 /* 큰 커버 */
-.v-cover{--z:min(620px,calc(100vh - 40px),52vw);width:1080px;height:var(--z);background:color-mix(in srgb,var(--wc,var(--sunken)) 13%,var(--elev))}
+.v-cover{--z:min(620px,calc(100vh - 40px),52vw);width:1080px;height:var(--z);--sbg:color-mix(in srgb,var(--wc,var(--sunken)) 13%,var(--elev));background:var(--sbg)}
 .v-cover>.sheet-body{display:grid;grid-template-columns:var(--z) minmax(0,1fr);height:100%;padding:0}
 .v-cover .w-cv{height:var(--z)}
 .v-cover .w-r{overflow-y:auto;overscroll-behavior:contain;padding:20px 26px 24px;display:flex;flex-direction:column;gap:16px;min-width:0}
@@ -278,14 +309,22 @@ body.noglass .w-wash{display:none}
 .v-cover .trow .no,.v-cover .trow .dur{display:none}
 .v-cover .trow .tt{font-weight:560;cursor:inherit}
 .v-cover .trow .score{pointer-events:none;color:inherit !important}
+.v-tabs .s-fill,.v-cover .s-fill{border:0}
+.v-cover .w-base{display:flex;flex-direction:column;gap:16px}
+.w-base{position:relative}
+.w-base>:not(.s-fill){position:relative}
+.v-cover .w-base.filling{padding:14px;margin:0 -14px;border-radius:14px;overflow:hidden}
 /* 펼친 재킷 */
+.v-jacket .w-base{margin:0 -28px -22px;padding:4px 28px 22px}
+.v-jacket .w-base .s-fill{border-bottom-right-radius:5px}
+.v-jacket .w-ft:has(.k-number) .bigscore,.v-jacket .w-ft:has(.k-fill) .bigscore{font-size:72px}
 .v-jacket{--z:min(540px,calc(50vw - 24px),calc(100vh - 48px));--rc:var(--wf);width:calc(var(--z)*2);height:var(--z);background:none;border-radius:5px;overflow:visible;box-shadow:none;transform-style:preserve-3d}
 .v-jacket>.sheet-body{display:flex;height:100%;padding:0;border-radius:5px;box-shadow:0 44px 90px rgba(0,0,0,.45)}
 .sheet.in .v-jacket>.sheet-body{animation:winshade .5s .5s backwards}
 @keyframes winshade{from{box-shadow:0 44px 90px transparent}}
 .v-jacket .w-cv{width:var(--z);height:var(--z);border-radius:5px 0 0 5px}
 .w-bk{position:relative;flex:none;width:var(--z);height:var(--z);display:flex;flex-direction:column;padding:26px 28px 22px;border-radius:0 5px 5px 0;transform-origin:0 50%;
-  background:var(--wc,#3a3a3d);color:var(--wf,#fff);transition:background .3s,color .3s;--field:color-mix(in srgb,currentColor 15%,transparent);--chip:color-mix(in srgb,currentColor 13%,transparent);--chip-h:color-mix(in srgb,currentColor 20%,transparent)}
+  --sbg:var(--wc,#3a3a3d);background:var(--sbg);color:var(--wf,#fff);transition:background .3s,color .3s;--field:color-mix(in srgb,currentColor 15%,transparent);--chip:color-mix(in srgb,currentColor 13%,transparent);--chip-h:color-mix(in srgb,currentColor 20%,transparent)}
 .sheet.in .w-bk{animation:unfold .85s cubic-bezier(.25,.8,.25,1) backwards}
 @keyframes unfold{from{transform:rotateY(-176deg)}}
 .w-bk::before{content:"";position:absolute;inset:0 auto 0 0;width:34px;background:linear-gradient(90deg,rgba(0,0,0,.26),transparent);pointer-events:none}
@@ -521,6 +560,13 @@ body.noglass .tabbar button.on{background:none}
   .brand em{display:none}
   .sheet{padding:calc(10px + env(safe-area-inset-top)) 10px calc(10px + env(safe-area-inset-bottom))}
   .win.plain{width:100%;height:100%}
+  .set>.sheet-body{display:flex;flex-direction:column}
+  .st-nav{flex:none;display:grid;grid-template-columns:repeat(4,1fr);gap:4px;padding:16px 12px 10px;border:0;border-bottom:.5px solid var(--sep)}
+  .st-nav h1{grid-column:1/-1;margin:4px 6px 12px}
+  .st-nav button{padding:8px 2px;text-align:center;font-size:14px}
+  .st-body{flex:1;min-height:0;margin:0;padding:16px 18px 30px}
+  .st-tiles{grid-template-columns:repeat(2,1fr)}
+  .st-tiles.sl{grid-template-columns:repeat(2,1fr)}
   .sheet-body{padding:0 18px 40px}
   .w-t{font-size:21px}
   .w-hh .w-t,.v-jacket .w-t{font-size:22px}
@@ -533,7 +579,7 @@ body.noglass .tabbar button.on{background:none}
   .v-split .w-r{overflow:visible;padding:8px 18px 26px}
   .v-split .w-tools,.v-cover .w-tools{position:absolute;top:0;left:0;right:0;margin:0;padding:14px;background:none}
   .v-split .w-pop,.v-cover .w-pop{right:14px;top:58px}
-  .w-hd{padding:14px 16px 0}
+  .w-hd{padding:14px 16px 8px}
   .v-tabs .w-row{gap:14px}
   .v-tabs .w-cv{width:104px}
   .v-tabs .bigscore{font-size:44px}
@@ -551,6 +597,7 @@ body.noglass .tabbar button.on{background:none}
   .w-bk{width:100%;height:70%;padding:16px 18px 14px;border-radius:0 0 5px 5px;transform-origin:50% 0}
   .w-bk::before{inset:0 0 auto;width:auto;height:26px;background:linear-gradient(rgba(0,0,0,.24),transparent)}
   @keyframes unfold{from{transform:rotateX(176deg)}}
+  .v-jacket .w-base{margin:0 -18px -14px;padding:2px 18px 14px}
   .v-jacket .w-who,.v-jacket .w-fa{font-size:13px;margin-top:3px}
   .v-jacket .w-seg{margin-top:8px;flex-wrap:nowrap}
   .v-jacket .w-pn{margin-top:8px}
@@ -813,52 +860,10 @@ html[data-theme=dark] .hrec>img,html[data-theme=dark] .hrec>.ph{box-shadow:0 0 0
       </button>
       <div class="menu" id="menu">
         <button data-act="guide">평가 기준</button>
+        <button data-act="settings">설정</button>
         <div class="div"></div>
-        <div class="lab">모양</div>
-        <div class="row">
-          <div class="seg sm" id="themeSeg" style="flex:1">
-            <button data-theme="auto" style="flex:1">자동</button>
-            <button data-theme="light" style="flex:1">라이트</button>
-            <button data-theme="dark" style="flex:1">다크</button>
-          </div>
-        </div>
-        <button data-act="glass"><span id="glassLabel">유리 효과 끄기</span></button>
-        <button data-act="tidy"><span id="tidyLabel">‘- EP’ 꼬리표 감추기</span></button>
-        <button data-act="lang"><span id="langLabel">국문 제목으로 보기</span></button>
-        <div class="div"></div>
-        <div class="lab">앨범 · 곡 창</div>
-        <div class="row">
-          <div class="seg sm" id="winSeg" style="flex:1">
-            <button data-win="split" style="flex:1">두 칸</button>
-            <button data-win="tabs" style="flex:1">탭</button>
-            <button data-win="cover" style="flex:1">큰 커버</button>
-            <button data-win="jacket" style="flex:1">재킷</button>
-          </div>
-        </div>
-        <div class="div"></div>
-        <div class="lab">데이터</div>
-        <button data-act="json">JSON으로 내보내기</button>
-        <button data-act="csv">CSV로 내보내기</button>
-        <button data-act="import">파일에서 가져오기</button>
-        <button data-act="snaps">복구 지점 열기</button>
-        <button data-act="fixdates">발매일 일괄 채우기</button>
-        <button data-act="fixko">국문 제목 일괄 채우기</button>
-        <div class="div"></div>
-        <div class="lab">동기화</div>
         <button data-act="sync">지금 동기화</button>
-        <button data-act="forcepull">저장소에서 다시 받기</button>
-        <button data-act="hubcfg">허브 연결 설정</button>
-        <button data-act="ghcfg">GitHub 연결 설정…</button>
-        <div class="div"></div>
-        <div class="lab">검색 스토어</div>
-        <div class="row">
-          <div class="seg sm" id="ctrySeg" style="flex:1">
-            <button data-c="KR" style="flex:1">한국</button>
-            <button data-c="US" style="flex:1">미국</button>
-            <button data-c="JP" style="flex:1">일본</button>
-            <button data-c="GB" style="flex:1">영국</button>
-          </div>
-        </div>
+      </div>
       </div>
     </div>
   </div>
@@ -1656,10 +1661,168 @@ function inlineNumber(node, get, set) {
     if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); cancelled = true; inp.remove(); paintScore(node, get()); }
   });
 }
-function paintRange(rng, v) {
-  const p = ((isNum(v) ? v : 0) / 10) * 100;
-  const c = isNum(v) ? `var(--rc,${hue(v)})` : "var(--field)";
-  rng.style.setProperty("--rt", `linear-gradient(to right, ${c} ${p}%, var(--field) ${p}%)`);
+/* ==================== 점수 슬라이더 ====================
+   settings.slider = 아래 열쇠 하나. 그림은 높이 60 기준 SVG이고 색은 currentColor다. */
+const SH = 60;
+let sldN = 0;
+const sR = (x, y, w, h, o = 1, rx = 0, cls = "") => `<rect x="${x.toFixed(2)}" y="${y}" width="${Math.max(0, w).toFixed(2)}" height="${h}" rx="${rx}" opacity="${o}" ${cls ? `class="${cls}"` : `fill="currentColor"`}/>`;
+const sL = (x1, y1, x2, y2, o = 1, w = 1.5) => `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="currentColor" stroke-width="${w}" opacity="${o}" stroke-linecap="round"/>`;
+/* 앞부분은 진하게, 나머지는 옅게 */
+const sSplit = (w, v, art, o) => { const id = "sl" + sldN++; return `<g opacity="${o}">${art}</g><clipPath id="${id}"><rect width="${v / 10 * w}" height="${SH}"/></clipPath><g clip-path="url(#${id})">${art}</g>`; };
+const SLIDERS = {
+  fader: ["믹서 페이더", (w, v) => {
+    const p = 11, W = w - 2 * p, x = p + v / 10 * W;
+    let s = "";
+    for (let i = 0; i <= 20; i++) s += sL(p + i / 20 * W, i % 2 ? 47 : 45, p + i / 20 * W, 51, i % 2 ? .25 : .5, 1.3);
+    return s + sR(p, 28, W, 4, .2, 2) + sR(p, 28, x - p, 4, 1, 2)
+      + `<rect x="${x - 11}" y="10" width="22" height="40" rx="5" class="sb"/>` + sR(x - 9, 12, 18, 36, 1, 3.5) + sR(x - 9, 28.7, 18, 2.6, 1, 0, "sb")
+      + [18, 22, 37, 41].map(y => sR(x - 5.5, y, 11, 1.2, .45, 0, "sb")).join("");
+  }],
+  bar: ["막대", (w, v) => sR(0, 23, w, 14, .18, 3) + sR(0, 23, v / 10 * w, 14, 1, 3)],
+  hatch: ["빗금 막대", (w, v) => {
+    const id = "sl" + sldN++;
+    return `<pattern id="${id}" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(35)"><rect width="3" height="7" fill="currentColor"/></pattern>
+      <rect y="16" width="${w}" height="28" rx="3" fill="url(#${id})" opacity=".24"/>` + sR(0, 16, v / 10 * w, 28, 1, 3);
+  }],
+  /* 실제 음원의 파형이 아니라 기록마다 다르게 만든 무늬 */
+  wave: ["파형", (w, v, o) => {
+    let h = 7, art = "";
+    for (const c of o.seed) h = (h * 31 + c.charCodeAt(0)) % 2147483646;
+    const n = Math.floor(w / 5), a = h % 7 + 3, b = h % 11;
+    for (let i = 0; i < n; i++) {
+      h = (h * 16807 + 11) % 2147483647;
+      const t = i / n, e = .42 + .38 * Math.sin(t * Math.PI) + .2 * Math.sin(t * a * 3 + b), y = Math.max(.12, Math.min(1, e * (.45 + .6 * (h % 1000) / 1000))) * 50;
+      art += sR(i * 5 + 1, (30 - y / 2).toFixed(2), 3, y.toFixed(2), 1, 1.5);
+    }
+    return sSplit(w, v, art, .24);
+  }],
+  meter: ["레벨 미터", (w, v) => {
+    const g = w / 50, on = Math.ceil(r1(v) * 5 - .01);
+    return Array.from({ length: 50 }, (_, i) => sR(i * g, i === on - 1 ? 10 : 17, g * .62, i === on - 1 ? 40 : 26, i < on ? 1 : .17, 1)).join("");
+  }],
+  dial: ["라디오 다이얼", (w, v) => {
+    const u = 74, id = "sl" + sldN++;
+    let s = "";
+    for (let i = 0; i <= 100; i++) {
+      const x = w / 2 + (i / 10 - v) * u, M = i % 10 === 0, m = i % 5 === 0;
+      if (x < -20 || x > w + 20) continue;
+      s += sL(x, 12, x, M ? 34 : m ? 28 : 23, M ? .95 : m ? .6 : .35);
+      if (M) s += `<text x="${x}" y="51" font-size="12" font-weight="600" text-anchor="middle" fill="currentColor" opacity=".8">${i / 10}</text>`;
+    }
+    return `<linearGradient id="${id}"><stop offset="0" stop-color="#000"/><stop offset=".25" stop-color="#fff"/><stop offset=".75" stop-color="#fff"/><stop offset="1" stop-color="#000"/></linearGradient>
+      <mask id="${id}m" maskUnits="userSpaceOnUse" x="0" y="0" width="${w}" height="${SH}"><rect width="${w}" height="${SH}" fill="url(#${id})"/></mask><g mask="url(#${id}m)">${s}</g>` + sR(w / 2 - 1.75, 3, 3.5, 38, 1, 1.75);
+  }],
+  record: ["레코드 바늘", (w, v) => {
+    const lab = 30, x = v / 10 * (w - lab - 8) + 3, id = "sl" + sldN++;
+    let a = "";
+    for (let r = lab + 5; r < w; r += 4.5) a += `<circle cx="${w}" cy="30" r="${r}" fill="none" stroke="currentColor" stroke-width="1.5" opacity="${r > w - x ? 1 : .27}"/>`;
+    return `<clipPath id="${id}"><rect width="${w}" height="${SH}" rx="4"/></clipPath><g clip-path="url(#${id})">${a}<circle cx="${w}" cy="30" r="${lab}" fill="currentColor"/><circle cx="${w}" cy="30" r="5" class="sb"/></g>
+      <line x1="${x}" y1="30" x2="${x + 17}" y2="-7" class="so" stroke-width="8"/>${sL(x, 30, x + 17, -7, 1, 3.5)}<g transform="rotate(24 ${x} 30)"><rect x="${x - 7}" y="15" width="14" height="24" rx="3.500" class="sb"/>${sR(x - 5, 17, 10, 20, 1, 2)}</g>`;
+  }],
+  string: ["기타 줄과 피크", (w, v, o) => {
+    const p = 12, x = p + v / 10 * (w - 2 * p), k = (X) => Math.PI * X / w;
+    const t = o.t || 0, f = (X) => o.drag ? 8 * (X < x ? X / x : (w - X) / (w - x)) : (o.amp || 0) * (Math.sin(k(X)) * Math.cos(t * .055) + .4 * Math.sin(2 * k(X)) * Math.cos(t * .11));
+    const path = (e) => { let d = "M0 30"; for (let X = 4; X < e; X += 4) d += `L${X} ${(30 + f(X)).toFixed(2)}`; return d + `L${e} ${(30 + f(e)).toFixed(2)}`; };
+    return `<path d="${path(w)}" fill="none" stroke="currentColor" opacity=".35" stroke-width="1.5"/><path d="${path(x)}" fill="none" stroke="currentColor" stroke-width="3"/>` + sR(0, 20, 3, 20, 1, 1.5) + sR(w - 3, 20, 3, 20, .35, 1.5)
+      + `<path transform="translate(${x} ${27 + f(x)})" d="M0 19C-3 19-13-2-13-8C-13-14-6-16 0-16S13-14 13-8C13-2 3 19 0 19Z" fill="currentColor" class="so" stroke-width="2.5"/>`;
+  }],
+  piano: ["피아노 건반", (w, v) => {
+    const n = 21, k = w / n, id = "sl" + sldN++;
+    let a = "", b = "";
+    for (let i = 0; i < n; i++) {
+      a += sR(i * k, 6, k - 2, 48, 1, 2);
+      if ([0, 1, 3, 4, 5].includes(i % 7) && i < n - 1) b += `<rect x="${(i + 1) * k - 1 - k * .33}" y="4" width="${k * .66}" height="31" rx="1.5" fill="#000"/>`;
+    }
+    return `<mask id="${id}" maskUnits="userSpaceOnUse" x="0" y="0" width="${w}" height="${SH}"><rect width="${w}" height="${SH}" fill="#fff"/>${b}</mask><g mask="url(#${id})">${sSplit(w, v, a, .2)}</g>`;
+  }],
+  staff: ["오선지", (w, v) => {
+    const p = 14, X = (k) => p + k / 10 * (w - 2 * p);
+    let s = "";
+    for (let i = 0; i < 5; i++) s += sL(0, 16 + i * 8, w, 16 + i * 8, .32, 1.2);
+    const note = (k, o, z) => { const d = k > 5 ? -1 : 1; return `<g opacity="${o}" transform="translate(${X(k)} ${49 - k * 3.6}) scale(${z})"><ellipse rx="5.6" ry="4.1" transform="rotate(-20)" fill="currentColor"/><line x1="${5 * d}" x2="${5 * d}" y1="0" y2="${-22 * d}" stroke="currentColor" stroke-width="1.6"/></g>`; };
+    for (let k = 0; k <= 10; k++) if (Math.abs(k - v) > .45) s += note(k, k < v ? .55 : .16, .85);
+    return s + note(v, 1, 1.3);
+  }],
+  number: ["숫자만", (w, v) => {
+    let s = "";
+    for (let i = 0; i <= 100; i += 2) { const x = 1 + i / 100 * (w - 2), h = i % 10 ? 9 : 18; s += sL(x, 30 - h, x, 30 + h, i / 10 <= v ? 1 : .25, 2.4); }
+    return s;
+  }],
+  fill: ["배경 채움", null]
+};
+const sldKey = () => SLIDERS[db.settings.slider] ? db.settings.slider : "record";
+/* 슬라이더 하나를 붙이고, 점수를 다시 그리는 함수를 돌려준다. 저장은 set이 맡는다. */
+function mountSlider(node, seed, get, set) {
+  const key = sldKey(), draw = SLIDERS[key][1], o = { seed: String(seed), drag: false, amp: 0, t: 0 };
+  node.className = "sld k-" + key;
+  const host = draw ? null : node.closest(".w-base,.w-hd,.w-l,.raterow,.st-demo");
+  let fill = null, raf = 0, val = null;
+  if (host) {
+    fill = document.createElement("div"); fill.className = "s-fill";
+    const wash = $(".w-wash", host);
+    wash ? wash.after(fill) : host.prepend(fill);
+    host.classList.add("filling");
+  } else {
+    node.tabIndex = 0;
+    for (const [k, v] of Object.entries({ role: "slider", "aria-label": "점수", "aria-valuemin": 0, "aria-valuemax": 10 })) node.setAttribute(k, v);
+  }
+  const paint = () => {
+    const v = isNum(val) ? val : 0, box = fill || node;
+    box.style.color = `var(--rc,${isNum(val) ? hue(val) : "var(--text-3)"})`;
+    if (fill) { fill.style.width = v * 10 + "%"; fill.style.borderWidth = v ? "" : 0; return; }
+    if (isNum(val)) node.setAttribute("aria-valuenow", val); else node.removeAttribute("aria-valuenow");
+    node.setAttribute("aria-valuetext", isNum(val) ? fmt(val) : "점수 없음");
+    const w = node.clientWidth, h = node.clientHeight;
+    if (!w || !h) return;
+    const W = Math.round(w * SH / h);
+    node.innerHTML = `<svg viewBox="0 0 ${W} ${SH}" aria-hidden="true"${isNum(val) ? "" : ` opacity=".6"`}>${draw(W, v, o)}</svg>`;
+  };
+  const ring = () => {
+    cancelAnimationFrame(raf);
+    o.amp = 0;
+    if (key !== "string" || matchMedia("(prefers-reduced-motion:reduce)").matches) return paint();
+    const t0 = performance.now();
+    const step = (n) => { o.t = n - t0; o.amp = o.t > 1500 || !node.isConnected ? 0 : 8 * Math.exp(-o.t / 260); paint(); if (o.amp) raf = requestAnimationFrame(step); };
+    raf = requestAnimationFrame(step);
+  };
+  /* 다이얼, 숫자만, 배경 채움은 끈 만큼 바뀌고 나머지는 누른 자리로 간다.
+     손가락은 세로 스크롤과 구분되도록 옆으로 움직이거나 뗄 때 반영한다. */
+  const on = host || node, rel = !draw || key === "dial" || key === "number";
+  on.addEventListener("pointerdown", (e) => {
+    if (e.button || (host && e.target.closest("button,a,input,select,.wl,.bigscore,.w-pop"))) return;
+    const r = on.getBoundingClientRect(), x0 = e.clientX, v0 = isNum(get()) ? get() : 0;
+    const per = key === "dial" ? -74 * node.clientHeight / SH : key === "number" ? 34 : r.width / 10;
+    const at = (x) => clamp(r1(rel ? v0 + (x - x0) / per : (x - r.left) / r.width * 10));
+    let live = false;
+    const go = (x) => { const v = at(x); if (v !== get()) set(v); else paint(); };
+    const start = () => { live = true; o.drag = true; o.amp = 0; cancelAnimationFrame(raf); on.classList.add("drag"); try { on.setPointerCapture(e.pointerId); } catch (err) {} };
+    if (!rel && e.pointerType === "mouse") { start(); go(x0); }
+    const move = (m) => {
+      if (m.pointerId !== e.pointerId) return;
+      if (!live) { if (Math.abs(m.clientX - x0) < 4) return; start(); }
+      go(m.clientX);
+    };
+    const end = (m) => {
+      if (m.pointerId !== e.pointerId) return;
+      removeEventListener("pointermove", move);
+      for (const t of ["pointerup", "pointercancel"]) removeEventListener(t, end);
+      if (!live && (rel || m.type === "pointercancel")) return;
+      o.drag = false;
+      on.classList.remove("drag");
+      if (!live) go(m.clientX);
+      ring();
+    };
+    addEventListener("pointermove", move);
+    for (const t of ["pointerup", "pointercancel"]) addEventListener(t, end);
+  });
+  if (!host) node.addEventListener("keydown", (e) => {
+    const c = isNum(get()) ? get() : 0, d = { ArrowRight: .1, ArrowUp: .1, ArrowLeft: -.1, ArrowDown: -.1, PageUp: 1, PageDown: -1, Home: -10, End: 10 }[e.key];
+    if (!d) return;
+    e.preventDefault();
+    set(clamp(r1(c + (e.shiftKey ? d * 10 : d)))); ring();
+  });
+  if (!host) new ResizeObserver(() => { if (!o.drag && !o.amp) paint(); }).observe(node);
+  return (v) => { val = v; paint(); };
 }
 
 /* ==================== iTunes ==================== */
@@ -1979,14 +2142,8 @@ function applyTheme() {
   const t = db.settings.theme;
   const dark = t === "dark" || (t === "auto" && mq.matches);
   document.documentElement.dataset.theme = dark ? "dark" : "light";
-  $$("#themeSeg button").forEach(b => b.classList.toggle("on", b.dataset.theme === t));
   document.body.classList.toggle("glass", !!db.settings.glass);
   document.body.classList.toggle("noglass", !db.settings.glass);
-  $("#glassLabel").textContent = db.settings.glass ? "유리 효과 끄기" : "유리 효과 켜기";
-  $("#langLabel").textContent = koOn() ? "영문 제목으로 보기" : "국문 제목으로 보기";
-  $("#tidyLabel").textContent = db.settings.tidy ? "‘- EP’ 꼬리표 다시 표시" : "‘- EP’ 꼬리표 감추기";
-  $$("#ctrySeg button").forEach(b => b.classList.toggle("on", b.dataset.c === db.settings.country));
-  $$("#winSeg button").forEach(b => b.classList.toggle("on", b.dataset.win === winLook()));
 }
 mq.addEventListener("change", () => { if (db.settings.theme === "auto") { applyTheme(); render(); if (ui.sheet) renderSheet(); } });
 
@@ -2317,6 +2474,7 @@ function renderSheet(fresh) {
   else {
     el.win.className = "win plain";
     if (ui.sheet.kind === "guide") { HubLinks.unmount(); renderGuideSheet(); }
+    else if (ui.sheet.kind === "settings") { HubLinks.unmount(); renderSettings(); }
     else renderArtistSheet();
   }
   /* 다시 그릴 때는 보던 자리를 지킨다 */
@@ -2385,6 +2543,81 @@ function renderGuideSheet() {
     </div>`;
 }
 
+/* ---------- 설정 ---------- */
+const SET_TABS = ["화면", "창", "데이터", "연결"];
+const WIN_ART = {
+  split: ["두 칸", `<rect width="38" height="60" rx="4" opacity=".16"/><rect x="7" y="7" width="24" height="24" rx="3"/><path d="M7 39h18M7 46h12M48 11h42M48 21h42M48 31h42M48 41h30"/>`],
+  tabs: ["탭", `<rect width="96" height="30" rx="4" opacity=".16"/><rect x="7" y="6" width="19" height="19" rx="3"/><path d="M33 14h24M33 21h15M7 39h14M27 39h10M7 50h36M53 50h36"/>`],
+  cover: ["큰 커버", `<rect width="56" height="60" rx="4"/><path d="M64 11h22M64 19h14"/><rect x="64" y="28" width="28" height="7" rx="2" opacity=".35"/><rect x="64" y="38" width="22" height="7" rx="2" opacity=".35"/><rect x="64" y="48" width="25" height="7" rx="2" opacity=".35"/>`],
+  jacket: ["재킷", `<rect width="47" height="60" rx="2"/><rect x="48" width="48" height="60" rx="2" opacity=".3"/><path d="M55 12h24M55 24h34M55 31h34M55 38h26M55 50h34"/>`]
+};
+function renderSettings() {
+  tintFrom("");
+  el.win.className = "win plain set";
+  const S = db.settings, i = SET_TABS[ui.setTab] ? ui.setTab : 0;
+  const seg = (k, cur, opts) => `<div class="seg sm" role="group">${opts.map(([v, l]) => `<button data-set="${k}" data-v="${v}" aria-pressed="${v === cur}"${v === cur ? ` class="on"` : ""}>${l}</button>`).join("")}</div>`;
+  const row = (l, c) => `<div class="st-row"><span>${l}</span>${c}</div>`;
+  const sw = (k, l, on) => `<button class="st-row" role="switch" aria-checked="${!!on}" data-set="${k}" data-v="${on ? "" : 1}">${l}</button>`;
+  const act = (k, l) => `<button class="st-row" data-act="${k}">${l}</button>`;
+  const tile = (k, v, cur, l, art) => `<button class="st-tile${v === cur ? " on" : ""}" data-set="${k}" data-v="${v}" aria-pressed="${v === cur}"><i>${art}</i>${l}</button>`;
+  const mini = (k) => k === "number" ? `<svg viewBox="0 0 200 60"><text x="100" y="51" font-size="62" font-weight="800" letter-spacing="-3" text-anchor="middle" fill="currentColor">8.4</text></svg>`
+    : k === "fill" ? `<svg viewBox="0 0 200 60"><rect x="-60" y="-60" width="210" height="180" fill="currentColor" opacity=".17"/><rect x="150" y="-60" width="4" height="180" fill="currentColor"/></svg>`
+    : `<svg viewBox="0 0 260 60">${SLIDERS[k][1](260, 7.2, { seed: "설정" })}</svg>`;
+  const body = [
+    () => row("모양", seg("theme", S.theme, [["auto", "자동"], ["light", "라이트"], ["dark", "다크"]]))
+      + row("제목", seg("titleLang", koOn() ? "ko" : "en", [["en", "영문"], ["ko", "국문"]]))
+      + sw("tidy", "‘- EP’ 꼬리표 감추기", S.tidy) + sw("glass", "유리 효과", S.glass),
+    () => `<h3 style="margin-top:0">앨범 · 곡 창</h3><div class="st-tiles">${WIN_LOOKS.map(k => tile("winLook", k, winLook(), WIN_ART[k][0], `<svg viewBox="0 0 96 60" fill="currentColor" stroke-width="3" stroke-linecap="round"><g>${WIN_ART[k][1].replace(/<path/g, `<path stroke="currentColor" opacity=".55"`)}</g></svg>`)).join("")}</div>
+      <h3>점수 슬라이더</h3><div class="st-demo"><span class="bigscore set" id="stVal"><span class="v"></span></span><div class="rangewrap"><div class="sld" id="stSld"></div></div></div>
+      <div class="st-tiles sl">${Object.keys(SLIDERS).map(k => tile("slider", k, sldKey(), SLIDERS[k][0], mini(k))).join("")}</div>`,
+    () => act("json", "JSON으로 내보내기") + act("csv", "CSV로 내보내기") + act("import", "파일에서 가져오기") + act("snaps", "복구 지점")
+      + act("fixdates", "발매일 일괄 채우기") + act("fixko", "국문 제목 일괄 채우기")
+      + row("검색 스토어", seg("country", S.country, [["KR", "한국"], ["US", "미국"], ["JP", "일본"], ["GB", "영국"]])),
+    () => act("sync", "지금 동기화") + act("forcepull", "저장소에서 다시 받기") + act("ghcfg", "GitHub 연결") + act("hubcfg", "허브 연결")
+  ][i]();
+  el.sheetBody.innerHTML = `<nav class="st-nav"><h1>설정</h1>${SET_TABS.map((t, n) => `<button data-stab="${n}"${n === i ? ` class="on" aria-current="page"` : ""}>${t}</button>`).join("")}</nav>
+    <div class="st-body" data-sc>${body}</div>`;
+  const demo = $("#stSld");
+  if (demo) {
+    const val = $("#stVal"), get = () => ui.setDemo ?? 8.4;
+    const set = (v) => { ui.setDemo = v ?? 0; paintScore(val, get()); slide(get()); };
+    const slide = mountSlider(demo, "설정", get, set);
+    bindScore(val, get, set);
+    set(get());
+  }
+}
+/* 설정 창의 버튼은 한 곳에서 받는다. 바꾼 뒤에는 다시 그리고 누른 버튼에 초점을 돌려준다. */
+el.sheetBody.addEventListener("click", (e) => {
+  if (!ui.sheet || ui.sheet.kind !== "settings") return;
+  const t = e.target.closest("[data-stab],[data-set],[data-act]");
+  if (!t || !el.sheetBody.contains(t)) return;
+  if (t.dataset.act) return runAct(t.dataset.act);
+  let back;
+  if (t.dataset.stab) { ui.setTab = +t.dataset.stab; renderSheet(true); back = `[data-stab="${ui.setTab}"]`; }
+  else {
+    const k = t.dataset.set, v = t.dataset.v, flip = t.getAttribute("role") === "switch";
+    db.settings[k] = flip ? !!v : v;
+    applyTheme(); save();
+    if (["theme", "titleLang", "tidy", "glass"].includes(k)) render();
+    renderSheet();
+    if (k === "titleLang" && koOn() && !db.albums.some(a => a.titleKo) && !db.tracks.some(t => t.titleKo)) return openKoFill();
+    back = `[data-set="${k}"]` + (flip ? "" : `[data-v="${v}"]`);
+  }
+  const b = $(back, el.sheetBody);
+  if (b) b.focus({ preventScroll: true });
+});
+function runAct(act) {
+  el.menu.classList.remove("open");
+  ({
+    guide: () => openSheet("guide"),
+    settings: () => openSheet("settings"),
+    json: exportJSON, csv: exportCSV, import: () => el.file.click(), snaps: openSnapshots,
+    fixdates: backfillDates, fixko: openKoFill,
+    sync: () => ghOn() ? pull(false) : openGHConfig(),
+    forcepull: forcePull, ghcfg: openGHConfig, hubcfg: () => HubLinks.settings()
+  })[act]();
+}
+
 /* ---------- 앨범 · 곡 창 ----------
    내용은 하나로 만들고, settings.winLook에 따라 배치만 바꾼다. */
 const WIN_LOOKS = ["split", "tabs", "cover", "jacket"];
@@ -2445,7 +2678,7 @@ function renderRecSheet() {
     ? [x.year, x.genre, ts.length ? (rated && rated < ts.length ? `${ts.length}곡 중 ${rated}곡 평가` : `${ts.length}곡`) : ""]
     : [a ? nameA(a) : (x.album || "싱글"), dur(x.ms)]).filter(Boolean).map(esc).join(" · ")}</div>`;
   const score = `<span class="bigscore${isNum(x.rating) ? " set" : ""}" id="bigVal" style="color:${hue(x.rating)}" tabindex="0" role="slider" aria-valuemin="0" aria-valuemax="10" aria-valuenow="${isNum(x.rating) ? x.rating : ""}" aria-label="${isA ? "앨범" : "곡"} 점수"><span class="v">${isNum(x.rating) ? fmt(x.rating) : "–"}</span></span>`;
-  const range = `<div class="rangewrap"><input type="range" id="rng" min="0" max="10" step="0.1" value="${x.rating ?? 0}" aria-label="점수"></div>`;
+  const range = `<div class="rangewrap"><div class="sld" id="rng"></div></div>`;
   let rank = "";
   if (!isA && isNum(x.rating)) {
     const mine = creditsOf(x.artist).map(n => primaryKey(akey(n)));
@@ -2483,27 +2716,25 @@ function renderRecSheet() {
     tabs: () => `<div class="w-hd">${wash}${bar}<div class="w-row">${cover}<div class="bd">${title}${who}${facts}</div>${score}</div>${range}</div>
       <div class="w-seg">${tabs(isA ? ["수록곡", "앨범 평", "정보"] : a ? ["메모", "같은 앨범"] : ["메모"])}${chips}</div>
       <div class="w-bd" data-sc>${isA ? pane(0, list + load) + pane(1, memo) + pane(2, info) : pane(0, memo + (rank && `<div style="margin-top:12px">${rank}</div>`)) + (a ? pane(1, list) : "")}</div>`,
-    cover: () => `${cover}<div class="w-r" data-sc>${bar}<div class="w-hh"><div>${title}${who}${facts}</div>${score}</div><div class="w-rate">${range}${chips}${rank}</div>
+    cover: () => `${cover}<div class="w-r" data-sc>${bar}<div class="w-base"><div class="w-hh"><div>${title}${who}${facts}</div>${score}</div><div class="w-rate">${range}${chips}${rank}</div></div>
       ${isA ? list + load : ""}${memo}${info}</div>`,
     jacket: () => `${cover}<div class="w-bk"><div class="w-x">${shut}</div>${title}${who}${a ? `<div class="w-seg">${tabs(isA ? ["수록곡", "앨범 평"] : ["메모", "같은 앨범"])}</div>` : ""}
       ${isA ? pane(0, list + load, "w-pn") + pane(1, memo + info, "w-pn") : pane(0, memo, "w-pn") + (a ? pane(1, list, "w-pn") : "")}
-      ${facts}<div class="w-ft">${score}${range}</div><div class="w-tools">${back}${chips}<span class="sp"></span>${acts}</div></div>`
+      <div class="w-base">${facts}<div class="w-ft">${score}${range}</div><div class="w-tools">${back}${chips}<span class="sp"></span>${acts}</div></div></div>`
   }[look]();
   winTone(art);
   setWinTab($(`[data-tab="${ui.tab}"]`, el.win) ? ui.tab : 0);
   setPop($(`.w-pop[data-p="${ui.pop}"]`, el.win) ? ui.pop : null);
 
   /* 점수: 큰 숫자를 끌거나 눌러서 입력, 슬라이더, 수록곡 줄이 모두 같은 값을 바꾼다 */
-  const rng = $("#rng"), bigv = $("#bigVal");
+  const bigv = $("#bigVal"), slide = mountSlider($("#rng"), x.id, () => x.rating, (v) => set(v));
   const show = (v) => {
-    paintScore(bigv, v); paintRange(rng, v);
+    paintScore(bigv, v); slide(v);
     $("[data-do=clear]", el.win).hidden = !isNum(v);
-    if (document.activeElement !== rng || +rng.value !== v) rng.value = isNum(v) ? v : 0;
     if (!isA) { const r = $("#tracks .trow.cur"); if (r) { paintScore($(".score", r), v); r.style.setProperty("--p", (v || 0) * 10 + "%"); } }
   };
   const set = (v) => { if (isA) { x.rating = v; if (isNum(v)) x.ratedAt = now(); save(); } else rateTrack(x, v); show(v); };
   show(x.rating);
-  rng.addEventListener("input", () => set(r1(+rng.value)));
   bindScore(bigv, () => x.rating, set, { tap: () => inlineNumber(bigv, () => x.rating, set) });
   if ($("#useAvg")) $("#useAvg").onclick = () => set(trackAvg(x.id));
 
@@ -2709,7 +2940,7 @@ function renderArtistSheet() {
       <h3>아티스트 점수</h3>
       <div class="raterow">
         <span class="bigscore" id="bigVal" style="color:${hue(isNum(a.own) ? a.own : (a.trkAvg ?? a.albAvg))}" tabindex="0">${isNum(a.own) ? fmt(a.own) : (isNum(a.trkAvg) ? fmt(a.trkAvg) : (isNum(a.albAvg) ? fmt(a.albAvg) : "–"))}<span class="of">/10</span></span>
-        <div class="rangewrap"><input type="range" id="rng" min="0" max="10" step="0.1" value="${a.own ?? a.trkAvg ?? 0}"></div>
+        <div class="rangewrap"><div class="sld" id="rng"></div></div>
       </div>
       <div class="rate-actions">
         <span class="hint">${isNum(a.own) ? "직접 매긴 점수입니다." : "아직 직접 매기지 않아 곡 평균을 보여줍니다."}</span>
@@ -2751,16 +2982,17 @@ function renderArtistSheet() {
       <textarea class="review" id="artNote" placeholder="이 아티스트에 대한 생각">${esc(a.note)}</textarea>
     </div>`;
 
-  const rng = $("#rng"), bigv = $("#bigVal");
-  paintRange(rng, isNum(a.own) ? a.own : a.trkAvg);
+  const bigv = $("#bigVal");
+  let cur = isNum(a.own) ? a.own : a.trkAvg;
   const apply = (v) => {
     setArtistMeta(a.key, a.name, { rating: v });
     bigv.innerHTML = (isNum(v) ? fmt(v) : "–") + `<span class="of">/10</span>`;
     bigv.style.color = hue(v);
-    paintRange(rng, v);
+    slide(cur = v);
     save();
   };
-  rng.addEventListener("input", () => apply(r1(+rng.value)));
+  const slide = mountSlider($("#rng"), a.key, () => cur, apply);
+  slide(cur);
   bindScore(bigv, () => { const x = artistByKey(a.key); return isNum(x.own) ? x.own : null; }, (v) => apply(v));
   if ($("#clearOwn")) $("#clearOwn").onclick = () => { setArtistMeta(a.key, a.name, { rating: null }); save(); renderSheet(); };
   mountHubSheet("artist", a.key, $("#artNote"), () => db.artists.find(item => primaryKey(item.key) === a.key) || artistMetaForHub(a), a.name);
@@ -4723,33 +4955,7 @@ $("#savechip").onclick = () => { if (ghOn()) pull(false); else openGHConfig(); }
 $("#savechip").style.cursor = "pointer";
 $("#menuBtn").onclick = (e) => { e.stopPropagation(); el.menu.classList.toggle("open"); };
 document.addEventListener("click", () => el.menu.classList.remove("open"));
-el.menu.addEventListener("click", (e) => {
-  const t = e.target.closest("[data-act],[data-theme],[data-c],[data-win]");
-  if (!t) return;
-  if (t.dataset.theme) { e.stopPropagation(); db.settings.theme = t.dataset.theme; applyTheme(); save(); render(); if (ui.sheet) renderSheet(); return; }
-  if (t.dataset.win) { e.stopPropagation(); db.settings.winLook = t.dataset.win; applyTheme(); save(); return; }
-  if (t.dataset.c) { e.stopPropagation(); db.settings.country = t.dataset.c; applyTheme(); save(); return; }
-  el.menu.classList.remove("open");
-  const act = t.dataset.act;
-  if (act === "json") exportJSON();
-  else if (act === "csv") exportCSV();
-  else if (act === "import") el.file.click();
-  else if (act === "snaps") openSnapshots();
-  else if (act === "fixdates") backfillDates();
-  else if (act === "fixko") openKoFill();
-  else if (act === "lang") {
-    db.settings.titleLang = koOn() ? "en" : "ko";
-    applyTheme(); save(); render(); if (ui.sheet) renderSheet();
-    if (koOn() && !db.albums.some(a => a.titleKo) && !db.tracks.some(t => t.titleKo)) openKoFill();
-  }
-  else if (act === "sync") { if (ghOn()) pull(false); else openGHConfig(); }
-  else if (act === "forcepull") forcePull();
-  else if (act === "ghcfg") openGHConfig();
-  else if (act === "hubcfg") HubLinks.settings();
-  else if (act === "guide") openSheet("guide");
-  else if (act === "glass") { db.settings.glass = !db.settings.glass; applyTheme(); save(); if (!db.settings.glass) document.body.style.setProperty("--tint", "transparent"); }
-  else if (act === "tidy") { db.settings.tidy = !db.settings.tidy; applyTheme(); save(); render(); if (ui.sheet) renderSheet(); }
-});
+el.menu.addEventListener("click", (e) => { const t = e.target.closest("[data-act]"); if (t) runAct(t.dataset.act); });
 el.file.addEventListener("change", (e) => { const f = e.target.files[0]; if (f) readFile(f); e.target.value = ""; });
 
 let dragN = 0;
