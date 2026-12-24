@@ -92,7 +92,7 @@ body.noglass .bar{background:var(--bg);box-shadow:none}
 
 /* 메뉴 */
 .menuwrap{position:relative}
-.menu{position:absolute;right:0;top:calc(100% + 8px);min-width:230px;background:var(--glass);border:.5px solid var(--sep-2);border-radius:13px;box-shadow:var(--sh-2);padding:6px;display:none;z-index:60;max-height:calc(100vh - 72px);max-height:calc(100dvh - 72px);overflow-y:auto;overscroll-behavior:contain}
+.menu{position:absolute;right:0;top:calc(100% + 8px);min-width:230px;background:color-mix(in srgb,var(--elev) 94%,transparent);border:.5px solid var(--sep-2);border-radius:13px;box-shadow:var(--sh-2);padding:6px;display:none;z-index:60;max-height:calc(100vh - 72px);max-height:calc(100dvh - 72px);overflow-y:auto;overscroll-behavior:contain}
 @media (max-width:820px){.menu{max-height:calc(100vh - 150px);max-height:calc(100dvh - 150px - env(safe-area-inset-bottom))}}
 .glass .menu{-webkit-backdrop-filter:saturate(200%) blur(32px);backdrop-filter:saturate(200%) blur(32px);
   box-shadow:var(--sh-2),inset 0 .5px 0 var(--glass-hi)}
@@ -826,7 +826,7 @@ html[data-theme=dark] .hrec>img,html[data-theme=dark] .hrec>.ph{box-shadow:0 0 0
         <button data-act="tidy"><span id="tidyLabel">‘- EP’ 꼬리표 감추기</span></button>
         <button data-act="lang"><span id="langLabel">국문 제목으로 보기</span></button>
         <div class="div"></div>
-        <div class="lab">앨범·곡 창</div>
+        <div class="lab">앨범 · 곡 창</div>
         <div class="row">
           <div class="seg sm" id="winSeg" style="flex:1">
             <button data-win="split" style="flex:1">두 칸</button>
@@ -2385,7 +2385,7 @@ function renderGuideSheet() {
     </div>`;
 }
 
-/* ---------- 앨범·곡 창 ----------
+/* ---------- 앨범 · 곡 창 ----------
    내용은 하나로 만들고, settings.winLook에 따라 배치만 바꾼다. */
 const WIN_LOOKS = ["split", "tabs", "cover", "jacket"];
 const winLook = () => WIN_LOOKS.includes(db.settings.winLook) ? db.settings.winLook : "split";
