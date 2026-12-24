@@ -164,19 +164,155 @@ input[type=range]::-moz-range-thumb{width:22px;height:22px;border:none;border-ra
 .hint{font-size:12.5px;color:var(--text-3)}
 .rate-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 
-/* ============ 시트 ============ */
-.scrim{position:fixed;inset:0;background:rgba(0,0,0,.32);z-index:70;opacity:0;pointer-events:none;transition:opacity .28s}
+/* ============ 창 ============
+   앨범·곡·아티스트가 화면 가운데에 뜬다. 앨범과 곡 창의 모양은 settings.winLook 네 가지. */
+.scrim{position:fixed;inset:0;background:rgba(0,0,0,.34);z-index:70;opacity:0;pointer-events:none;transition:opacity .28s}
 .glass .scrim{-webkit-backdrop-filter:blur(2px);backdrop-filter:blur(2px)}
+.glass .scrim:has(+.sheet.show){-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px)}
 .scrim.show{opacity:1;pointer-events:auto}
-.glass .sheet{background:color-mix(in srgb,var(--elev) 92%,transparent);
-  -webkit-backdrop-filter:saturate(180%) blur(30px);backdrop-filter:saturate(180%) blur(30px)}
-.sheet{position:fixed;top:0;right:0;bottom:0;width:min(620px,100%);background:var(--elev);z-index:80;box-shadow:var(--sh-3);
-  transform:translateX(100%);transition:transform .34s cubic-bezier(.32,.72,0,1);overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
-.sheet.show{transform:none}
 body.modal .tabbar{opacity:0;pointer-events:none;transition:opacity .2s}
+.sheet{position:fixed;inset:0;z-index:80;display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);place-items:center;padding:20px;perspective:2000px;
+  pointer-events:none;opacity:0;visibility:hidden;transition:opacity .2s,visibility 0s .2s}
+.sheet.show{opacity:1;visibility:visible;transition:opacity .2s}
+.win{position:relative;max-width:100%;max-height:100%;background:var(--elev);border-radius:22px;overflow:hidden;box-shadow:var(--sh-3),0 0 0 .5px var(--sep)}
+.sheet.show .win{pointer-events:auto}
+.sheet.in .win:not(.v-jacket){animation:winin .4s cubic-bezier(.2,.9,.25,1)}
+@keyframes winin{from{transform:scale(.94) translateY(18px)}}
+.win.plain{width:680px;overflow-y:auto;overscroll-behavior:contain}
 .sheet-close{position:sticky;top:0;z-index:5;display:flex;justify-content:flex-end;padding:12px 16px;pointer-events:none}
 .sheet-close .btn{pointer-events:auto;background:color-mix(in srgb,var(--elev) 55%,transparent);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);box-shadow:0 1px 4px rgba(0,0,0,.12)}
-.sheet-body{padding:0 26px 60px}
+.sheet-body{padding:0 26px 40px}
+.win:not(.plain)>.sheet-close{display:none}
+.mark{font-size:12.5px;padding:3px 9px;border-radius:7px;background:var(--chip);font-variant-numeric:tabular-nums;font-weight:550}
+.mark:hover{background:var(--chip-h)}
+
+.w-cv{position:relative;overflow:hidden;flex:none;aspect-ratio:1;background:var(--sunken)}
+.w-cv img{width:100%;height:100%;object-fit:cover;display:block;background:center/cover}
+.w-cv .ph{width:100%;height:100%;display:grid;place-items:center;padding:12%;text-align:center;color:#fff;font-size:20px;font-weight:700;line-height:1.25}
+.w-t{font-size:26px;font-weight:730;letter-spacing:-.028em;line-height:1.17;margin:0;overflow-wrap:anywhere;text-wrap:balance}
+.w-t .ttag{vertical-align:middle}
+.w-who{font-size:16px;margin-top:5px;font-weight:560}
+.w-who .wl{cursor:pointer}.w-who .wl:hover{text-decoration:underline}
+.w-fa{font-size:13.5px;color:var(--text-2);margin-top:5px}
+.w-wash{position:absolute;inset:0;overflow:hidden;pointer-events:none}
+.w-wash img{width:100%;height:100%;object-fit:cover;filter:blur(50px) saturate(1.5);opacity:.5;transform:scale(1.7);display:block}
+.w-wash::after{content:"";position:absolute;inset:0;background:color-mix(in srgb,var(--elev) 30%,transparent)}
+.v-split .w-l .w-fa,.v-tabs .w-hd .w-fa,.v-split .w-l .hint{color:color-mix(in srgb,var(--text) 72%,transparent)}
+body.noglass .w-wash{display:none}
+.win .bigscore{position:relative;width:max-content;font-size:52px;font-weight:760;min-width:1.2em}
+.win .bigscore.set{min-width:0}
+.win .bigscore input{position:absolute;inset:-4px auto -4px -6px;width:2.6em;border:0;border-radius:12px;background:var(--elev);font-size:.8em !important;font-weight:700;text-align:center;padding:0;outline:none;letter-spacing:-.04em;
+  box-shadow:0 0 0 2px color-mix(in srgb,var(--accent) 55%,transparent)}
+.v-tabs .bigscore,.v-cover .bigscore{justify-content:flex-end;flex:none}
+.v-tabs .bigscore input,.v-cover .bigscore input{inset:-4px -4px -4px auto}
+.w-chips{display:flex;gap:7px;flex-wrap:wrap;align-items:center}
+.w-chips .mark{padding:6px 12px;border-radius:99px;font-size:13px}
+.w-ic{position:relative;width:36px;height:36px;flex:none;border-radius:50%;display:inline-grid;place-items:center;background:var(--chip);transition:background .15s}
+.w-ic:hover{background:var(--chip-h)}
+.w-ic svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.w-ic.on{background:var(--text);color:var(--elev)}
+.w-ic.has::after{content:"";position:absolute;right:1px;top:1px;width:8px;height:8px;border-radius:50%;background:var(--accent)}
+.w-tools{position:relative;display:flex;gap:7px;align-items:center;z-index:6}
+.w-tools .sp{flex:1}
+.w-pop{display:none;position:absolute;right:0;top:44px;width:320px;max-width:calc(100vw - 56px);max-height:min(420px,60vh);overflow-y:auto;padding:14px;border-radius:16px;background:var(--elev);color:var(--text);
+  box-shadow:0 14px 44px rgba(0,0,0,.28),0 0 0 .5px var(--sep-2)}
+.w-pop.on{display:block}
+.w-pop h3{font-size:12.5px;font-weight:600;color:var(--text-2);margin:0 0 10px}
+.w-pop .ln{display:flex;gap:8px;align-items:center}
+.w-pop[data-p=more]{width:auto;min-width:190px;padding:6px}
+.w-pop[data-p=more] button{display:block;width:100%;padding:10px 12px;border-radius:10px;font-size:14px;text-align:left}
+.w-pop[data-p=more] button:hover{background:var(--chip)}
+.w-pop[data-p=more] .del{color:#d70015}
+[data-theme="dark"] .w-pop[data-p=more] .del{color:#ff453a}
+.win .review{min-height:84px;resize:none;display:block;flex:none}
+.w-info{display:flex;flex-wrap:wrap;gap:4px 24px;font-size:13.5px;color:var(--text-2)}
+.w-info b{color:var(--text);font-weight:600;margin-left:8px}
+.win .trow{padding:7px 8px;cursor:pointer}
+.win .trow.cur .tt{font-weight:700}
+.w-load:empty{display:none}
+.win [hidden]{display:none !important}
+
+/* 두 칸 */
+.v-split{width:960px;height:680px;}
+.v-split>.sheet-body{display:grid;grid-template:minmax(0,1fr)/360px minmax(0,1fr);height:100%;padding:0}
+.v-split .w-l{position:relative;display:flex;flex-direction:column;min-height:0;padding:28px;border-right:.5px solid var(--sep)}
+.v-split .w-l>:not(.w-wash){position:relative}
+.v-split .w-cv{flex:0 1 auto;min-height:60px;align-self:center;width:auto;max-width:100%;border-radius:12px;box-shadow:0 14px 36px rgba(0,0,0,.24);margin-bottom:20px}
+.v-split .w-rate{margin-top:auto;padding-top:14px;display:grid;gap:8px}
+.v-split .w-r{overflow-y:auto;overscroll-behavior:contain;padding:0 24px 26px;display:flex;flex-direction:column;gap:18px}
+.v-split .w-tools{position:sticky;top:0;margin:0 -24px -8px;padding:16px 24px 8px;background:color-mix(in srgb,var(--elev) 94%,transparent)}
+.v-split .w-pop{right:24px;top:60px}
+/* 탭 */
+.v-tabs{width:760px;height:600px}
+.v-tabs>.sheet-body{display:flex;flex-direction:column;height:100%;padding:0}
+.w-hd{position:relative;flex:none;padding:22px 26px 0}
+.w-hd .w-wash{bottom:15px}
+.w-hd>:not(.w-wash){position:relative}
+.v-tabs .w-row{display:flex;gap:22px;align-items:flex-end;margin-top:6px}
+.v-tabs .w-cv{width:172px;border-radius:12px;box-shadow:0 14px 36px rgba(0,0,0,.24)}
+.v-tabs .w-row>.bd{flex:1;min-width:0}
+.v-tabs .bigscore{font-size:66px}
+.v-tabs .w-hd .rangewrap{margin-top:10px}
+.w-seg{display:flex;gap:4px;align-items:center;flex:none;padding:8px 26px 10px;border-bottom:.5px solid var(--sep)}
+.w-seg .tb{padding:7px 14px;border-radius:99px;font-size:14px;font-weight:600;color:var(--text-2)}
+.w-seg .tb.on{background:var(--chip);color:var(--text)}
+.w-seg .w-chips{margin-left:auto}
+.v-tabs .w-bd{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:14px 26px 24px}
+.v-tabs .w-bd .review{min-height:210px}
+.v-tabs .tracks.dbl{display:block;columns:2;column-gap:30px}
+.v-tabs .tracks.dbl .trow{break-inside:avoid}
+/* 큰 커버 */
+.v-cover{--z:min(620px,calc(100vh - 40px),52vw);width:1080px;height:var(--z);background:color-mix(in srgb,var(--wc,var(--sunken)) 13%,var(--elev))}
+.v-cover>.sheet-body{display:grid;grid-template-columns:var(--z) minmax(0,1fr);height:100%;padding:0}
+.v-cover .w-cv{height:var(--z)}
+.v-cover .w-r{overflow-y:auto;overscroll-behavior:contain;padding:20px 26px 24px;display:flex;flex-direction:column;gap:16px;min-width:0}
+.v-cover .w-hh{display:flex;align-items:flex-start;gap:16px}
+.v-cover .w-hh>div:first-child{flex:1;min-width:0}
+.v-cover .bigscore{font-size:58px}
+.v-cover .w-rate{display:grid;gap:8px}
+.v-cover .w-ic:not(.on),.v-cover .w-chips .mark:not([aria-pressed=true]),.v-cover .review{background:color-mix(in srgb,var(--elev) 62%,transparent)}
+.v-cover .tracks{gap:4px}
+.v-cover .trow{position:relative;isolation:isolate;overflow:hidden;flex:none;margin:0;padding:0 6px 0 13px;height:42px;border-radius:10px;grid-template-columns:1fr auto;cursor:ew-resize;touch-action:pan-y;user-select:none;-webkit-user-select:none;
+  background:color-mix(in srgb,var(--elev) 55%,transparent)}
+.v-cover .trow::before{content:"";position:absolute;inset:0;z-index:-1;border-radius:10px;width:var(--p,0%);background:color-mix(in srgb,var(--wc,var(--sunken)) 36%,var(--elev))}
+.v-cover .trow .no,.v-cover .trow .dur{display:none}
+.v-cover .trow .tt{font-weight:560;cursor:inherit}
+.v-cover .trow .score{pointer-events:none;color:inherit !important}
+/* 펼친 재킷 */
+.v-jacket{--z:min(540px,calc(50vw - 24px),calc(100vh - 48px));--rc:var(--wf);width:calc(var(--z)*2);height:var(--z);background:none;border-radius:5px;overflow:visible;box-shadow:none;transform-style:preserve-3d}
+.v-jacket>.sheet-body{display:flex;height:100%;padding:0;border-radius:5px;box-shadow:0 44px 90px rgba(0,0,0,.45)}
+.sheet.in .v-jacket>.sheet-body{animation:winshade .5s .5s backwards}
+@keyframes winshade{from{box-shadow:0 44px 90px transparent}}
+.v-jacket .w-cv{width:var(--z);height:var(--z);border-radius:5px 0 0 5px}
+.w-bk{position:relative;flex:none;width:var(--z);height:var(--z);display:flex;flex-direction:column;padding:26px 28px 22px;border-radius:0 5px 5px 0;transform-origin:0 50%;
+  background:var(--wc,#3a3a3d);color:var(--wf,#fff);transition:background .3s,color .3s;--field:color-mix(in srgb,currentColor 15%,transparent);--chip:color-mix(in srgb,currentColor 13%,transparent);--chip-h:color-mix(in srgb,currentColor 20%,transparent)}
+.sheet.in .w-bk{animation:unfold .85s cubic-bezier(.25,.8,.25,1) backwards}
+@keyframes unfold{from{transform:rotateY(-176deg)}}
+.w-bk::before{content:"";position:absolute;inset:0 auto 0 0;width:34px;background:linear-gradient(90deg,rgba(0,0,0,.26),transparent);pointer-events:none}
+.v-jacket .w-t{font-size:clamp(23px,2.9vw,36px);font-weight:800;padding-right:46px}
+.v-jacket .w-t .ttag,.v-jacket .w-fa,.v-jacket .w-info,.v-jacket .w-info b,.v-jacket .trow .no,.v-jacket .trow .dur,.v-jacket .hint{color:inherit}
+.v-jacket .w-t .ttag,.v-jacket .trow .ttag{background:color-mix(in srgb,currentColor 16%,transparent) !important;color:inherit !important}
+.v-jacket .w-who{font-weight:600}
+.v-jacket .w-seg{gap:16px;padding:0;margin-top:14px;border:0}
+.v-jacket .w-seg .tb{padding:3px 0;border-radius:0;color:inherit;opacity:.72;background:none}
+.v-jacket .w-seg .tb.on{opacity:1;background:none;box-shadow:0 2px}
+.v-jacket .w-pn{flex:1;min-height:0;margin-top:10px;display:flex;flex-direction:column;gap:10px}
+.v-jacket .w-pn .tracks{overflow-y:auto;overscroll-behavior:contain;margin:0 -8px;padding:0 8px}
+.v-jacket .trow{padding:1px 8px;flex:none}
+.v-jacket .trow .score{height:26px}
+.v-jacket .trow .tt{font-weight:560}
+.v-jacket .score,.v-jacket .bigscore{color:inherit !important}
+.v-jacket .review{flex:1;min-height:60px}
+.v-jacket .review::placeholder{color:inherit;opacity:.72}
+.v-jacket .w-fa{margin-top:10px}
+.v-jacket .w-ft{display:flex;align-items:flex-end;gap:16px;margin-top:8px}
+.v-jacket .bigscore{font-size:64px}
+.v-jacket .w-tools{margin-top:12px}
+.v-jacket .w-pop{top:auto;bottom:44px;--field:rgba(120,120,128,.16);--chip:rgba(120,120,128,.14);--chip-h:rgba(120,120,128,.24)}
+.v-jacket .w-tools>.w-ic.on,.v-jacket .mark[aria-pressed=true]{background:var(--wf,#fff) !important;color:var(--wc,#3a3a3d) !important}
+.v-jacket .w-ic.has::after{background:currentColor}
+.v-jacket .w-x{position:absolute;right:18px;top:18px;z-index:2}
+.v-jacket :focus-visible{outline-color:currentColor}
 .sec{padding:20px 0;border-top:.5px solid var(--sep)}
 .sec:first-of-type{border-top:none}
 .sec h3{font-size:12.5px;font-weight:600;color:var(--text-2);margin:0 0 10px;letter-spacing:-.01em}
@@ -213,12 +349,6 @@ body.noglass .hero .wash,body.noglass .hero::after{display:none}
 .trow .dur{font-size:12.5px;color:var(--text-3);font-variant-numeric:tabular-nums}
 .ttag{display:inline-block;font-size:10.5px;font-weight:600;letter-spacing:0;padding:1px 5px;border-radius:5px;
   background:color-mix(in srgb,var(--accent) 15%,transparent);color:var(--accent);vertical-align:1px}
-.tedit{margin:2px -8px 8px;padding:12px 12px 13px;background:var(--sunken);border-radius:12px;display:flex;flex-direction:column;gap:10px}
-.tedit .line{display:flex;align-items:center;gap:12px}
-.tedit input.note{flex:1;background:var(--field);border:none;border-radius:9px;padding:8px 11px;font-size:14px;outline:none;min-width:0}
-.tedit .marks{display:flex;gap:5px;flex-wrap:wrap}
-.mark{font-size:12.5px;padding:3px 9px;border-radius:7px;background:var(--chip);font-variant-numeric:tabular-nums;font-weight:550}
-.mark:hover{background:var(--chip-h)}
 
 /* ============ 곡 테이블 ============ */
 .thead,.lrow{display:grid;grid-template-columns:34px 1fr 1.1fr 62px 48px;gap:12px;align-items:center}
@@ -389,9 +519,45 @@ body.noglass .tabbar button.on{background:none}
   .tabbar{display:block}
   #topSeg{display:none}
   .brand em{display:none}
-  .sheet{width:100%;top:auto;height:94dvh;border-radius:16px 16px 0 0;transform:translateY(100%)}
-  .sheet.show{transform:none}
-  .sheet-body{padding:0 18px 90px}
+  .sheet{padding:calc(10px + env(safe-area-inset-top)) 10px calc(10px + env(safe-area-inset-bottom))}
+  .win.plain{width:100%;height:100%}
+  .sheet-body{padding:0 18px 40px}
+  .w-t{font-size:21px}
+  .w-hh .w-t,.v-jacket .w-t{font-size:22px}
+  .v-split,.v-tabs,.v-cover{width:100%;height:100%}
+  .v-split,.v-cover{overflow-y:auto;overscroll-behavior:contain}
+  .v-split>.sheet-body,.v-cover>.sheet-body{display:block;height:auto}
+  .v-split .w-l{display:grid;grid-template-columns:112px minmax(0,1fr);gap:0 16px;align-items:center;padding:64px 18px 16px;border:0}
+  .v-split .w-cv{width:112px;margin:0}
+  .v-split .w-rate{grid-column:1/-1;padding-top:18px}
+  .v-split .w-r{overflow:visible;padding:8px 18px 26px}
+  .v-split .w-tools,.v-cover .w-tools{position:absolute;top:0;left:0;right:0;margin:0;padding:14px;background:none}
+  .v-split .w-pop,.v-cover .w-pop{right:14px;top:58px}
+  .w-hd{padding:14px 16px 0}
+  .v-tabs .w-row{gap:14px}
+  .v-tabs .w-cv{width:104px}
+  .v-tabs .bigscore{font-size:44px}
+  .w-seg{padding:6px 14px 10px;flex-wrap:wrap}
+  .w-seg .w-chips{margin:0}
+  .v-tabs .w-bd{padding:12px 18px 24px}
+  .v-tabs .tracks.dbl{columns:1}
+  .v-cover .w-cv{width:100%;height:auto;max-height:46dvh}
+  .v-cover .w-r{overflow:visible;padding:16px 16px 26px}
+  .v-cover .w-ic:not(.on){background:color-mix(in srgb,var(--elev) 88%,transparent);box-shadow:0 1px 6px rgba(0,0,0,.16)}
+  .v-cover .bigscore{font-size:46px}
+  .v-jacket{width:100%;height:100%}
+  .v-jacket>.sheet-body{flex-direction:column}
+  .v-jacket .w-cv{width:100%;height:30%;aspect-ratio:auto;border-radius:5px 5px 0 0}
+  .w-bk{width:100%;height:70%;padding:16px 18px 14px;border-radius:0 0 5px 5px;transform-origin:50% 0}
+  .w-bk::before{inset:0 0 auto;width:auto;height:26px;background:linear-gradient(rgba(0,0,0,.24),transparent)}
+  @keyframes unfold{from{transform:rotateX(176deg)}}
+  .v-jacket .w-who,.v-jacket .w-fa{font-size:13px;margin-top:3px}
+  .v-jacket .w-seg{margin-top:8px;flex-wrap:nowrap}
+  .v-jacket .w-pn{margin-top:8px}
+  .v-jacket .bigscore{font-size:46px}
+  .v-jacket .w-tools{margin-top:8px;flex-wrap:wrap}
+  .v-jacket .w-tools .w-chips{order:-1;width:100%}
+  .v-jacket .w-x{right:14px;top:12px}
   .hero{margin:-52px -18px 0;padding:56px 18px 20px}
   .hero-art{width:104px;height:104px}
   .hero h1{font-size:22px}
@@ -414,6 +580,21 @@ body.noglass .tabbar button.on{background:none}
   .savechip{width:20px}
 }
 @media (min-width:821px){.lrow .sub2{display:none}}
+/* 낮은 화면(가로로 든 휴대폰)에서는 창 전체가 스크롤된다 */
+@media (max-height:560px){
+  .v-tabs{overflow-y:auto}
+  .v-tabs>.sheet-body{height:auto}
+  .v-tabs .w-bd{overflow:visible}
+  .v-split .w-l{overflow-y:auto;padding:20px}
+  .v-split .w-l>*{flex-shrink:0}
+  .v-split .w-wash{display:none}
+  .v-split .w-cv{width:72px;margin-bottom:12px;align-self:flex-start}
+}
+@media (max-height:600px),(max-width:1000px){
+  .w-bk{overflow-y:auto;overscroll-behavior:contain}
+  .w-bk>*{flex-shrink:0}
+  .v-jacket .w-pn{flex:1 0 130px}
+}
 
 /* 기존 상세 시트와 다이얼로그 안의 허브 연결 */
 .hub-links,.hub-dialog{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
@@ -457,7 +638,6 @@ body.hallon{overflow:hidden}
 html[data-theme=dark] #hall{--fg:#f6f5f3;--fg2:rgba(246,245,243,.68);--fg3:rgba(246,245,243,.5);background:#111}
 #hall.show{visibility:visible;opacity:1;transition:opacity .35s}
 :where(#hall h1,#hall h2,#hall p){margin:0}
-body.hallon .sheet:not(.show){box-shadow:none}
 #hall img{display:block;-webkit-user-drag:none;-webkit-user-select:none;user-select:none}
 #hall .ph{width:100%;height:100%;display:grid;place-items:center;padding:10%;text-align:center;color:#fff;font-weight:700;font-size:20px;aspect-ratio:1}
 #hall :focus-visible{outline-color:var(--fg)}
@@ -646,6 +826,16 @@ html[data-theme=dark] .hrec>img,html[data-theme=dark] .hrec>.ph{box-shadow:0 0 0
         <button data-act="tidy"><span id="tidyLabel">‘- EP’ 꼬리표 감추기</span></button>
         <button data-act="lang"><span id="langLabel">국문 제목으로 보기</span></button>
         <div class="div"></div>
+        <div class="lab">앨범·곡 창</div>
+        <div class="row">
+          <div class="seg sm" id="winSeg" style="flex:1">
+            <button data-win="split" style="flex:1">두 칸</button>
+            <button data-win="tabs" style="flex:1">탭</button>
+            <button data-win="cover" style="flex:1">큰 커버</button>
+            <button data-win="jacket" style="flex:1">재킷</button>
+          </div>
+        </div>
+        <div class="div"></div>
         <div class="lab">데이터</div>
         <button data-act="json">JSON으로 내보내기</button>
         <button data-act="csv">CSV로 내보내기</button>
@@ -703,12 +893,12 @@ html[data-theme=dark] .hrec>img,html[data-theme=dark] .hrec>.ph{box-shadow:0 0 0
 </div>
 
 <div class="scrim" id="scrim"></div>
-<div class="sheet" id="sheet" role="dialog" aria-modal="true">
+<div class="sheet" id="sheet" role="dialog" aria-modal="true"><div class="win" id="win">
   <div class="sheet-close"><button class="btn icon" id="sheetClose" aria-label="닫기">
     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
   </button></div>
   <div class="sheet-body" id="sheetBody"></div>
-</div>
+</div></div>
 
 <div class="dlg" id="dlg" role="dialog" aria-modal="true">
   <div class="dlg-head">
@@ -742,14 +932,14 @@ let ui = {
   pBasis: "release", pYear: "all", pMonth: "all", flagFilter: "",
   awardYear: null, awardPhase: "full", awardEdit: false,
   sheet: null,              // {kind:'album'|'track'|'artist', id}
-  openTrack: null, cmp: [], statMode: "track", dlg: null
+  tab: 0, pop: null, cmp: [], statMode: "track", dlg: null
 };
 let storageOK = true, dirty = false;
 
 const $ = (s, r) => (r || document).querySelector(s);
 const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
 const el = {
-  wrap: $("#wrap"), sheet: $("#sheet"), sheetBody: $("#sheetBody"), scrim: $("#scrim"),
+  wrap: $("#wrap"), sheet: $("#sheet"), win: $("#win"), sheetBody: $("#sheetBody"), scrim: $("#scrim"),
   dlg: $("#dlg"), dlgBody: $("#dlgBody"), dlgTitle: $("#dlgTitle"), toast: $("#toast"),
   menu: $("#menu"), savechip: $("#savechip"), file: $("#file"), drop: $("#drop")
 };
@@ -837,7 +1027,7 @@ function flagTags(x) {
 }
 function flagButtons(x, cls) {
   return FLAGS.map(f => `<button class="mark ${cls}" data-f="${f.id}" title="${esc(f.desc)}"
-    style="${hasFlag(x, f.id) ? `background:color-mix(in srgb,${f.color} 16%,transparent);color:${f.color}` : ""}">${f.label}</button>`).join("");
+    aria-pressed="${hasFlag(x, f.id)}" style="${hasFlag(x, f.id) ? `background:color-mix(in srgb,${f.color} 16%,transparent);color:${f.color}` : ""}">${f.label}</button>`).join("");
 }
 
 /* 커버 없는 앨범용 결정론적 그라데이션 */
@@ -1468,7 +1658,7 @@ function inlineNumber(node, get, set) {
 }
 function paintRange(rng, v) {
   const p = ((isNum(v) ? v : 0) / 10) * 100;
-  const c = isNum(v) ? hue(v) : "var(--field)";
+  const c = isNum(v) ? `var(--rc,${hue(v)})` : "var(--field)";
   rng.style.setProperty("--rt", `linear-gradient(to right, ${c} ${p}%, var(--field) ${p}%)`);
 }
 
@@ -1796,6 +1986,7 @@ function applyTheme() {
   $("#langLabel").textContent = koOn() ? "영문 제목으로 보기" : "국문 제목으로 보기";
   $("#tidyLabel").textContent = db.settings.tidy ? "‘- EP’ 꼬리표 다시 표시" : "‘- EP’ 꼬리표 감추기";
   $$("#ctrySeg button").forEach(b => b.classList.toggle("on", b.dataset.c === db.settings.country));
+  $$("#winSeg button").forEach(b => b.classList.toggle("on", b.dataset.win === winLook()));
 }
 mq.addEventListener("change", () => { if (db.settings.theme === "auto") { applyTheme(); render(); if (ui.sheet) renderSheet(); } });
 
@@ -2081,19 +2272,30 @@ function hubDeepLink() {
 }
 addEventListener("hashchange", hubDeepLink);
 
+let inT = 0;
 function openSheet(kind, id) {
   if (hubSheetKinds.includes(kind)) history.replaceState(history.state, "", "#" + kind + "=" + encodeURIComponent(id));
   else if (hubSheetKinds.some(key => location.hash.startsWith("#" + key + "="))) {
     history.replaceState(history.state, "", location.pathname + location.search);
   }
-  ui.sheet = { kind, id };
-  ui.openTrack = null;
+  /* 앨범 창에서 연 곡은 Esc로 앨범에 돌아간다 */
+  const was = ui.sheet, t = kind === "track" ? track(id) : null;
+  const from = !!(t && t.albumId && was && (was.kind === "album" ? was.id === t.albumId : was.from && (track(was.id) || {}).albumId === t.albumId));
+  if (!was) { el.sheet.classList.add("in"); clearTimeout(inT); inT = setTimeout(() => el.sheet.classList.remove("in"), 900); }
+  ui.sheet = { kind, id, from };
+  ui.tab = 0; ui.pop = null;
   document.body.classList.add("modal");
   el.sheet.classList.add("show");
   el.scrim.classList.add("show");
-  el.sheet.scrollTop = 0;
-  renderSheet();
+  renderSheet(true);
 }
+/* Esc: 열린 작은 창, 앨범에서 연 곡, 창 순서로 닫는다 */
+function escSheet() {
+  if (ui.pop) setPop(null);
+  else if (ui.sheet.from) openSheet("album", track(ui.sheet.id).albumId);
+  else closeSheet();
+}
+document.addEventListener("pointerdown", (e) => { if (ui.pop && ui.sheet && !e.target.closest(".w-pop,[data-pop],.dlg")) setPop(null); });
 function closeSheet() {
   HubLinks.unmount();
   if (hubSheetKinds.some(key => location.hash.startsWith("#" + key + "="))) {
@@ -2108,13 +2310,17 @@ function closeSheet() {
   document.body.style.setProperty("--tint", "transparent");
   Hall.refresh();
 }
-function renderSheet() {
+function renderSheet(fresh) {
   if (!ui.sheet) return;
-  if (ui.sheet.kind === "guide") HubLinks.unmount();
-  if (ui.sheet.kind === "album") renderAlbumSheet();
-  else if (ui.sheet.kind === "track") renderTrackSheet();
-  else if (ui.sheet.kind === "guide") renderGuideSheet();
-  else renderArtistSheet();
+  const at = [el.win, $("[data-sc]", el.win), $("#tracks", el.win)].map(n => n ? n.scrollTop : 0);
+  if (ui.sheet.kind === "album" || ui.sheet.kind === "track") renderRecSheet();
+  else {
+    el.win.className = "win plain";
+    if (ui.sheet.kind === "guide") { HubLinks.unmount(); renderGuideSheet(); }
+    else renderArtistSheet();
+  }
+  /* 다시 그릴 때는 보던 자리를 지킨다 */
+  [el.win, $("[data-sc]", el.win), $("#tracks", el.win)].forEach((n, i) => { if (n) n.scrollTop = fresh === true ? 0 : at[i]; });
 }
 
 /* ---------- 평가 기준 시트 ---------- */
@@ -2144,7 +2350,13 @@ function artistMetaForHub(artist) {
 function mountHubSheet(kind, id, field, target, artist) {
   const root = document.createElement("section");
   root.className = "sec hub-links";
-  field.closest(".sec").after(root);
+  const pop = $("#docPop"), sec = field.closest(".sec");
+  if (sec) sec.after(root);
+  else if (pop) {
+    root.className = "hub-links"; pop.append(root);
+    const btn = $("[data-pop=doc]", el.win);
+    new MutationObserver(() => btn.classList.toggle("has", !!$(".hub-docrow,.hub-related-row", root))).observe(root, { childList: true });
+  }
   HubLinks.mount({
     root, service:"music-ratings", kind, id, target, artist, relatedLabel:"관련 공연",
     review:() => field, mark:() => mark("문서 연결"), save:() => save(),
@@ -2173,203 +2385,235 @@ function renderGuideSheet() {
     </div>`;
 }
 
-/* ---------- 앨범 시트 ---------- */
-function renderAlbumSheet() {
-  const a = album(ui.sheet.id);
-  if (!a) return closeSheet();
-  const ts = albumTracks(a.id);
-  const tavg = trackAvg(a.id);
-  tintFrom(a.cover);
-  el.sheetBody.innerHTML = `
-    <div class="hero">
-      ${a.cover ? `<img class="wash" src="${esc(a.cover)}" alt="">` : ""}
-      <div class="hero-row">
-        <div class="hero-art">${artHTML(a)}</div>
-        <div style="min-width:0">
-          <h1>${esc(nameA(a))}${flagTags(a)}</h1>
-          <div class="who">${creditLinks(a.artist)}</div>
-          <div class="facts">${[a.year, a.genre, ts.length ? ts.length + "곡" : ""].filter(Boolean).map(esc).join(" · ")}</div>
-        </div>
-      </div>
-    </div>
-
-    <div class="sec">
-      <h3>앨범 점수</h3>
-      <div class="raterow">
-        <span class="bigscore" id="bigVal" style="color:${hue(a.rating)}" tabindex="0">${isNum(a.rating) ? fmt(a.rating) : "–"}<span class="of">/10</span></span>
-        <div class="rangewrap"><input type="range" id="rng" min="0" max="10" step="0.1" value="${a.rating ?? 0}"></div>
-        <input class="numin" id="numVal" inputmode="decimal" value="${isNum(a.rating) ? fmt(a.rating) : ""}" placeholder="–">
-      </div>
-      <div class="rate-actions">
-        ${tavg !== null ? `<button class="btn" id="useAvg">곡 평균 ${fmt(tavg)} 적용</button>` : ""}
-        <button class="btn ghost" id="clearRate">지우기</button>
-        <span class="hint">숫자를 좌우로 끌거나 슬라이더로 · 0.1점 단위</span>
-      </div>
-    </div>
-
-    <div class="sec">
-      <h3>내 평가 vs 대중 평가</h3>
-      <div class="marks">${flagButtons(a, "aflag")}</div>
-    </div>
-
-    <div class="sec">
-      <h3>앨범 평</h3>
-      <textarea class="review" id="albRev" placeholder="이 앨범을 어떻게 들었는지 적어두세요.">${esc(a.review)}</textarea>
-    </div>
-
-    <div class="sec">
-      <h3>수록곡${ts.length ? ` · ${ts.filter(t => isNum(t.rating)).length}/${ts.length} 평가함` : ""}</h3>
-      <div class="tracks" id="tracks">${ts.length ? ts.map(t => albTrackHTML(t)).join("")
-        : `<p class="hint" style="padding:4px 0 10px">등록된 곡이 없습니다.</p>`}</div>
-      <div class="rate-actions" style="margin-top:14px">
-        <button class="btn" id="addTrack">곡 직접 추가</button>
-        <button class="btn" id="refetch">수록곡 다시 가져오기</button>
-        <span class="hint" id="tHint"></span>
-      </div>
-    </div>
-
-    <div class="sec">
-      <h3>상세 정보</h3>
-      <div class="cmprow"><span>발매일</span><b>${a.date ? esc(fmtDate(a.date)) : (a.year ? esc(a.year) + "년" : "–")}</b></div>
-      <div class="cmprow"><span>타이틀 곡</span><b>${a.titleTrackId && track(a.titleTrackId) ? esc(nameT(track(a.titleTrackId))) : "–"}</b></div>
-      <div class="cmprow"><span>장르</span><b>${esc(a.genre || "–")}</b></div>
-      <div class="cmprow"><span>추가한 날</span><b>${new Date(a.added).toLocaleDateString("ko-KR")}</b></div>
-      ${!a.date && a.appleId ? `<div class="rate-actions" style="margin-top:10px">
-        <button class="btn" id="getDate">발매일 가져오기</button><span class="hint" id="dHint"></span></div>` : ""}
-    </div>
-
-    <div class="sec">
-      <h3>명예의 전당</h3>
-      ${hallEntry(a.id) ? `<div style="display:flex;gap:8px;align-items:center">
-        <input class="awNote" id="hallNote" style="flex:1;margin:0" placeholder="한 줄 소개" aria-label="한 줄 소개" value="${esc(hallEntry(a.id).note)}" autocomplete="off">
-        <button class="btn ghost" id="hallDel">삭제</button></div>`
-        : `<button class="btn" id="hallAdd">명예의 전당에 추가</button>`}
-    </div>
-
-    <div class="sec">
-      <h3>시상 후보</h3>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-        <select class="sel" id="nomCat" style="flex:1;min-width:170px">${catOptions("album")}</select>
-        <button class="btn" id="nomAdd">후보로 추가</button>
-      </div>
-    </div>
-
-    <div class="sec" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
-      <button class="btn" id="editMeta">앨범 정보 수정</button>
-      <button class="btn ghost del" id="delAlbum" style="margin-left:auto">앨범 삭제</button>
-    </div>`;
-
-  const rng = $("#rng"), num = $("#numVal"), bigv = $("#bigVal");
-  paintRange(rng, a.rating);
-  const applyAlbum = (v, from) => {
-    a.rating = v;
-    if (isNum(v)) a.ratedAt = now();
-    bigv.innerHTML = (isNum(v) ? fmt(v) : "–") + `<span class="of">/10</span>`;
-    bigv.style.color = hue(v);
-    if (from !== "rng") rng.value = isNum(v) ? v : 0;
-    if (from !== "num") num.value = isNum(v) ? fmt(v) : "";
-    paintRange(rng, v);
-    save();
-  };
-  rng.addEventListener("input", () => applyAlbum(r1(+rng.value), "rng"));
-  num.addEventListener("input", () => {
-    const raw = num.value.trim();
-    if (raw === "") return applyAlbum(null, "num");
-    const v = parseFloat(raw);
-    if (!isNaN(v)) applyAlbum(clamp(r1(v)), "num");
-  });
-  num.addEventListener("blur", () => { num.value = isNum(a.rating) ? fmt(a.rating) : ""; });
-  bindScore(bigv, () => a.rating, (v) => applyAlbum(v, "big"));
-  $("#clearRate").onclick = () => applyAlbum(null);
-  if ($("#useAvg")) $("#useAvg").onclick = () => applyAlbum(trackAvg(a.id));
-  mountHubSheet("album", a.id, $("#albRev"), () => album(a.id), a.artist);
-  $("#albRev").addEventListener("input", (e) => { a.review = e.target.value; save(); });
-  $$(".aflag").forEach(b => b.onclick = () => { toggleFlag(a, b.dataset.f); render(); renderSheet(); });
-  bindCredits();
-
-  $("#addTrack").onclick = () => {
-    const name = prompt("곡 제목");
-    if (!name) return;
-    mark("곡 추가");
-    db.tracks.push(mkTrack({ title: name, no: albumTracks(a.id).length + 1 }, a.id, a.artist, 0));
-    save(); renderSheet();
-  };
-  $("#refetch").onclick = () => refetchTracks(a);
-  bindNomAdd("album", a.id);
-  if ($("#hallAdd")) $("#hallAdd").onclick = () => { hallAdd(a.id); renderSheet(); toast("명예의 전당에 추가했습니다"); };
-  if ($("#hallDel")) $("#hallDel").onclick = () => { hallRemove(a.id); renderSheet(); toast("명예의 전당에서 삭제했습니다"); };
-  if ($("#hallNote")) $("#hallNote").oninput = (e) => { const h = hallEntry(a.id); if (h) { h.note = e.target.value; save(); } };
-  if ($("#getDate")) $("#getDate").onclick = async () => {
-    const dh0 = $("#dHint");
-    if (dh0) dh0.innerHTML = `<span class="spin"></span> 가져오는 중…`;
-    const m = await fetchAlbumMeta(a.appleId, db.settings.country);
-    if (m && m.date) {
-      a.date = m.date; if (!a.year) a.year = m.year; save();
-      if (ui.sheet && ui.sheet.kind === "album" && ui.sheet.id === a.id) renderSheet();
-      toast("발매일을 채웠습니다");
-    } else {
-      const dh = $("#dHint");
-      if (dh) dh.textContent = "발매일을 찾지 못했습니다";
-    }
-  };
-  $("#editMeta").onclick = () => openManual(a);
-  $("#delAlbum").onclick = () => {
-    if (!confirm(`"${a.title}"과(와) 수록곡 기록을 삭제할까요?\n\n삭제한 뒤에도 Ctrl+Z(맥은 ⌘Z)로 되돌릴 수 있습니다.`)) return;
-    mark("앨범 삭제");
-    db.albums = db.albums.filter(x => x.id !== a.id);
-    db.tracks = db.tracks.filter(t => t.albumId !== a.id);
-    save(); closeSheet(); render(); toast("삭제했습니다 · Ctrl+Z로 되돌리기");
-  };
-  bindAlbumTracks(a);
+/* ---------- 앨범·곡 창 ----------
+   내용은 하나로 만들고, settings.winLook에 따라 배치만 바꾼다. */
+const WIN_LOOKS = ["split", "tabs", "cover", "jacket"];
+const winLook = () => WIN_LOOKS.includes(db.settings.winLook) ? db.settings.winLook : "split";
+const W_ICONS = {
+  x: "M6 6l12 12M18 6L6 18", back: "M15 5l-7 7 7 7",
+  hall: "M3.5 9.5L12 4l8.5 5.5zM6 13v4M12 13v4M18 13v4M4 20.5h16",
+  nom: "M8 3h8v5a4 4 0 0 1-8 0zM8 5H5v1a3 3 0 0 0 3 3M16 5h3v1a3 3 0 0 1-3 3M12 12v4M9 20h6M10 20l.6-4h2.8l.6 4",
+  doc: "M7 3.5h7l4 4v13H7zM14 3.5v4h4M10 12h5M10 15.5h5", more: "M6 12h.01M12 12h.01M18 12h.01"
+};
+const wIcon = (k, label, attr) => `<button class="w-ic" ${attr} aria-label="${label}" title="${label}"><svg viewBox="0 0 24 24" aria-hidden="true"${k === "more" ? ` style="stroke-width:3"` : ""}><path d="${W_ICONS[k]}"/></svg></button>`;
+function setPop(k) {
+  ui.pop = k;
+  $$(".w-pop", el.win).forEach(p => p.classList.toggle("on", p.dataset.p === k));
+  $$("[data-pop]", el.win).forEach(b => b.setAttribute("aria-expanded", b.dataset.pop === k));
 }
-function albTrackHTML(t) {
-  const open = ui.openTrack === t.id;
-  return `<div class="trow ${open ? "open" : ""}" data-id="${esc(t.id)}">
-      <span class="no">${t.no}</span>
-      <span class="tt">${esc(nameT(t))}${isTitleTrack(t) ? ` <span class="ttag">타이틀</span>` : ""}${flagTags(t)}</span>
-      <span class="dur">${dur(t.ms)}</span>
-      ${scoreHTML(t.rating)}
-    </div>
-    ${open ? `<div class="tedit" data-for="${esc(t.id)}">
-      <div class="line">
-        <div class="rangewrap"><input type="range" class="trng" min="0" max="10" step="0.1" value="${t.rating ?? 0}"></div>
-        <button class="btn ghost tclear">지우기</button>
-      </div>
-      <div class="line"><input class="note" placeholder="이 곡에 대한 메모" value="${esc(t.review)}"></div>
-      <div class="marks">${[6, 7, 7.5, 8, 8.5, 9, 9.5, 10].map(v => `<button class="mark" data-v="${v}">${fmt(v)}</button>`).join("")}
-        <button class="mark astitle">${isTitleTrack(t) ? "타이틀 해제" : "타이틀 곡"}</button>
-        <button class="mark topage">곡 페이지</button></div>
-      <div class="marks">${flagButtons(t, "tflag")}</div>
-    </div>` : ""}`;
+function setWinTab(i) {
+  ui.tab = i;
+  $$("[data-tab]", el.win).forEach(b => { b.classList.toggle("on", +b.dataset.tab === i); b.setAttribute("aria-pressed", +b.dataset.tab === i); });
+  $$("[data-pn]", el.win).forEach(p => { p.hidden = +p.dataset.pn !== i; });
 }
-function bindAlbumTracks(a) {
-  $$("#tracks .trow").forEach(row => {
-    const t = track(row.dataset.id);
-    if (!t) return;
-    const sc = $(".score", row);
-    bindScore(sc, () => t.rating, (v) => { rateTrack(t, v); syncAvgBtn(a); },
-      { tap: () => { ui.openTrack = ui.openTrack === t.id ? null : t.id; renderSheet(); } });
-    $(".tt", row).onclick = () => { ui.openTrack = ui.openTrack === t.id ? null : t.id; renderSheet(); };
+/* 펼친 재킷 바탕색과 글자색. 글자가 읽히지 않는 중간 밝기는 피한다. */
+function winTone(a) {
+  Hall.tone(a, (t) => {
+    if (!ui.sheet || !el.win.dataset.cover || el.win.dataset.cover !== (a.cover || a.title)) return;
+    const l = t.l == null ? .46 : t.l, dark = l >= .6;
+    el.win.style.setProperty("--wc", `oklch(${dark ? Math.max(l, .68).toFixed(3) : Math.min(l, .52).toFixed(3)} ${(t.cc == null ? t.c : t.cc).toFixed(3)} ${t.h})`);
+    el.win.style.setProperty("--wf", dark ? "#141214" : "#fff");
   });
-  const box = ui.openTrack ? $(`.tedit[data-for="${CSS.escape(ui.openTrack)}"]`) : null;
-  if (!box) return;
-  const t = track(ui.openTrack);
-  if (!t) return;
-  const rng = $(".trng", box), sc = $(`.trow[data-id="${CSS.escape(t.id)}"] .score`);
-  paintRange(rng, t.rating);
-  const set = (v) => { rateTrack(t, v); paintRange(rng, v); if (sc) paintScore(sc, v); syncAvgBtn(a); };
+}
+function rowHTML(t, cur) {
+  return `<div class="trow${t.id === cur ? " cur" : ""}" data-id="${esc(t.id)}" style="--p:${(t.rating || 0) * 10}%">
+    <span class="no">${t.no}</span>
+    <span class="tt">${esc(nameT(t))}${isTitleTrack(t) ? ` <span class="ttag">타이틀</span>` : ""}${flagTags(t)}</span>
+    <span class="dur">${dur(t.ms)}</span>
+    ${scoreHTML(t.rating)}
+  </div>`;
+}
+function renderRecSheet() {
+  const isA = ui.sheet.kind === "album", x = (isA ? album : track)(ui.sheet.id);
+  if (!x) return closeSheet();
+  const a = isA ? x : (x.albumId ? album(x.albumId) : null), ts = a ? albumTracks(a.id) : [];
+  const art = a || { title: x.title, artist: x.artist, cover: "" };
+  const look = winLook(), rated = ts.filter(t => isNum(t.rating)).length;
+  tintFrom(art.cover);
+  el.win.className = "win v-" + look;
+  el.win.dataset.cover = art.cover || art.title;
+  for (const k of ["--wc", "--wf"]) el.win.style.removeProperty(k);
+
+  const big = Hall.big(art.cover || "");
+  const cover = `<div class="w-cv">${art.cover
+    ? `<img src="${esc(big)}" alt="" style="background-image:url('${esc(art.cover)}')" data-t="${esc(dispT(nameT(art)))}" data-a="${esc(art.artist)}" onerror="coverFail(this)">`
+    : `<div class="ph" style="background:${fauxCover(art.title, art.artist)}">${esc(isA ? nameA(x) : nameT(x))}</div>`}</div>`;
+  const wash = art.cover ? `<div class="w-wash"><img src="${esc(art.cover)}" alt=""></div>` : "";
+  const title = `<h1 class="w-t">${esc(isA ? nameA(x) : nameT(x))}${!isA && isTitleTrack(x) ? ` <span class="ttag">타이틀</span>` : ""}</h1>`;
+  const who = `<div class="w-who">${creditLinks(x.artist)}</div>`;
+  const facts = `<div class="w-fa">${(isA
+    ? [x.year, x.genre, ts.length ? (rated && rated < ts.length ? `${ts.length}곡 중 ${rated}곡 평가` : `${ts.length}곡`) : ""]
+    : [a ? nameA(a) : (x.album || "싱글"), dur(x.ms)]).filter(Boolean).map(esc).join(" · ")}</div>`;
+  const score = `<span class="bigscore${isNum(x.rating) ? " set" : ""}" id="bigVal" style="color:${hue(x.rating)}" tabindex="0" role="slider" aria-valuemin="0" aria-valuemax="10" aria-valuenow="${isNum(x.rating) ? x.rating : ""}" aria-label="${isA ? "앨범" : "곡"} 점수"><span class="v">${isNum(x.rating) ? fmt(x.rating) : "–"}</span></span>`;
+  const range = `<div class="rangewrap"><input type="range" id="rng" min="0" max="10" step="0.1" value="${x.rating ?? 0}" aria-label="점수"></div>`;
+  let rank = "";
+  if (!isA && isNum(x.rating)) {
+    const mine = creditsOf(x.artist).map(n => primaryKey(akey(n)));
+    const same = db.tracks.filter(o => o.id !== x.id && isNum(o.rating)
+      && creditsOf(o.artist || (album(o.albumId) || {}).artist).map(n => primaryKey(akey(n))).some(k => mine.includes(k)));
+    if (same.length) rank = `<span class="hint">${esc(x.artist)} 곡 중 ${same.filter(o => o.rating > x.rating).length + 1}위 / ${same.length + 1}곡</span>`;
+  }
+  const avg = isA ? trackAvg(x.id) : null;
+  const chips = `<div class="w-chips">${avg !== null ? `<button class="mark" id="useAvg">곡 평균 ${fmt(avg)} 적용</button>` : ""}${flagButtons(x, "wflag")}</div>`;
+  const list = ts.length ? `<div class="tracks${ts.length > 5 ? " dbl" : ""}" id="tracks">${ts.map(t => rowHTML(t, x.id)).join("")}</div>`
+    : (isA ? `<div class="rate-actions"><span class="hint">등록된 곡이 없습니다.</span><button class="btn" data-do="refetch">수록곡 가져오기</button></div>` : "");
+  const load = `<div class="hint w-load" id="tHint" role="status"></div>`;
+  const memo = `<textarea class="review" id="recRev" aria-label="${isA ? "앨범 평" : "곡 메모"}" placeholder="${isA ? "이 앨범을 어떻게 들었는지 적어두세요." : "이 곡에 대해 남길 말"}">${esc(x.review)}</textarea>`;
+  const tt = a && a.titleTrackId ? track(a.titleTrackId) : null;
+  const info = a ? `<div class="w-info">${[["발매일", a.date ? fmtDate(a.date) : (a.year ? a.year + "년" : "")], isA && ["타이틀 곡", tt ? nameT(tt) : ""], ["장르", a.genre],
+    isA && ["추가한 날", new Date(a.added).toLocaleDateString("ko-KR")]].filter(r => r && r[1]).map(r => `<span>${r[0]}<b>${esc(r[1])}</b></span>`).join("")}</div>` : "";
+
+  const he = isA ? hallEntry(x.id) : null;
+  const back = a && !isA ? wIcon("back", "앨범으로", "data-do=\"album\"") : "", shut = wIcon("x", "닫기", "data-do=\"close\"");
+  const acts = `${isA ? wIcon("hall", he ? "명예의 전당" : "명예의 전당에 추가", `data-pop="hall"`).replace("w-ic", he ? "w-ic on" : "w-ic") : ""}${wIcon("nom", "시상 후보", `data-pop="nom"`)}${wIcon("doc", "연결된 문서", `data-pop="doc"`)}${wIcon("more", "더 보기", `data-pop="more"`)}
+    ${he ? `<div class="w-pop" data-p="hall"><h3>명예의 전당</h3><div class="ln"><input class="awNote" id="hallNote" style="flex:1;min-width:0;margin:0" placeholder="한 줄 소개" aria-label="한 줄 소개" value="${esc(he.note)}" autocomplete="off"><button class="btn ghost" id="hallDel">삭제</button></div></div>` : ""}
+    <div class="w-pop" data-p="nom"><h3>시상 후보</h3><div class="ln"><select class="sel" id="nomCat" aria-label="부문" style="flex:1;min-width:0">${catOptions(ui.sheet.kind)}</select><button class="btn" id="nomAdd">추가</button></div></div>
+    <div class="w-pop" data-p="doc" id="docPop"></div>
+    <div class="w-pop" data-p="more">${(isA
+      ? [["add", "곡 직접 추가"], ["refetch", "수록곡 다시 가져오기"], !x.date && x.appleId && ["date", "발매일 가져오기"], ["clear", "점수 지우기"], ["edit", "앨범 정보 수정"], ["del", "앨범 삭제"]]
+      : [a && ["astitle", isTitleTrack(x) ? "타이틀 곡 해제" : "타이틀 곡으로 지정"], ["clear", "점수 지우기"], ["edit", "곡 정보 수정"], ["del", "곡 삭제"]])
+      .filter(Boolean).map(([k, l]) => `<button data-do="${k}"${k === "del" ? ` class="del"` : ""}>${l}</button>`).join("")}</div>`;
+  const bar = `<div class="w-tools">${back}<span class="sp"></span>${acts}${shut}</div>`;
+  const tabs = (names) => names.map((n, i) => `<button class="tb" data-tab="${i}">${n}</button>`).join("");
+  const pane = (i, html, cls) => `<div data-pn="${i}"${cls ? ` class="${cls}"` : ""}>${html}</div>`;
+
+  el.sheetBody.innerHTML = {
+    split: () => `<div class="w-l">${wash}${cover}<div>${title}${who}${facts}</div><div class="w-rate">${score}${range}${chips}${rank}</div></div>
+      <div class="w-r" data-sc>${bar}${isA ? list + load + memo : memo + list}${info}</div>`,
+    tabs: () => `<div class="w-hd">${wash}${bar}<div class="w-row">${cover}<div class="bd">${title}${who}${facts}</div>${score}</div>${range}</div>
+      <div class="w-seg">${tabs(isA ? ["수록곡", "앨범 평", "정보"] : a ? ["메모", "같은 앨범"] : ["메모"])}${chips}</div>
+      <div class="w-bd" data-sc>${isA ? pane(0, list + load) + pane(1, memo) + pane(2, info) : pane(0, memo + (rank && `<div style="margin-top:12px">${rank}</div>`)) + (a ? pane(1, list) : "")}</div>`,
+    cover: () => `${cover}<div class="w-r" data-sc>${bar}<div class="w-hh"><div>${title}${who}${facts}</div>${score}</div><div class="w-rate">${range}${chips}${rank}</div>
+      ${isA ? list + load : ""}${memo}${info}</div>`,
+    jacket: () => `${cover}<div class="w-bk"><div class="w-x">${shut}</div>${title}${who}${a ? `<div class="w-seg">${tabs(isA ? ["수록곡", "앨범 평"] : ["메모", "같은 앨범"])}</div>` : ""}
+      ${isA ? pane(0, list + load, "w-pn") + pane(1, memo + info, "w-pn") : pane(0, memo, "w-pn") + (a ? pane(1, list, "w-pn") : "")}
+      ${facts}<div class="w-ft">${score}${range}</div><div class="w-tools">${back}${chips}<span class="sp"></span>${acts}</div></div>`
+  }[look]();
+  winTone(art);
+  setWinTab($(`[data-tab="${ui.tab}"]`, el.win) ? ui.tab : 0);
+  setPop($(`.w-pop[data-p="${ui.pop}"]`, el.win) ? ui.pop : null);
+
+  /* 점수: 큰 숫자를 끌거나 눌러서 입력, 슬라이더, 수록곡 줄이 모두 같은 값을 바꾼다 */
+  const rng = $("#rng"), bigv = $("#bigVal");
+  const show = (v) => {
+    paintScore(bigv, v); paintRange(rng, v);
+    $("[data-do=clear]", el.win).hidden = !isNum(v);
+    if (document.activeElement !== rng || +rng.value !== v) rng.value = isNum(v) ? v : 0;
+    if (!isA) { const r = $("#tracks .trow.cur"); if (r) { paintScore($(".score", r), v); r.style.setProperty("--p", (v || 0) * 10 + "%"); } }
+  };
+  const set = (v) => { if (isA) { x.rating = v; if (isNum(v)) x.ratedAt = now(); save(); } else rateTrack(x, v); show(v); };
+  show(x.rating);
   rng.addEventListener("input", () => set(r1(+rng.value)));
-  $(".tclear", box).onclick = () => { set(null); rng.value = 0; };
-  $(".note", box).addEventListener("input", (e) => { t.review = e.target.value; save(); });
-  $$(".mark[data-v]", box).forEach(b => b.onclick = () => { set(parseFloat(b.dataset.v)); rng.value = b.dataset.v; });
-  $$(".tflag", box).forEach(b => b.onclick = () => { toggleFlag(t, b.dataset.f); renderSheet(); });
-  $(".astitle", box).onclick = () => {
-    const alb = t.albumId ? album(t.albumId) : null;
-    if (!alb) return;
-    alb.titleTrackId = alb.titleTrackId === t.id ? null : t.id;
-    save(); renderSheet();
+  bindScore(bigv, () => x.rating, set, { tap: () => inlineNumber(bigv, () => x.rating, set) });
+  if ($("#useAvg")) $("#useAvg").onclick = () => set(trackAvg(x.id));
+
+  $$("#tracks .trow").forEach(row => {
+    const t = track(row.dataset.id), sc = $(".score", row);
+    const go = () => { if (t.id !== x.id) openSheet("track", t.id); };
+    const rate = (v) => {
+      if (t.id === x.id) return set(v);
+      rateTrack(t, v); paintScore(sc, v); row.style.setProperty("--p", (v || 0) * 10 + "%");
+      if (isA) syncAvgBtn(x);
+    };
+    bindScore(sc, () => t.rating, rate, { tap: go });
+    if (look === "cover") bindBar(row, () => t.rating, rate);
+    row.addEventListener("click", (e) => { if (!e.target.closest(".score") && !row.dataset.moved) go(); });
+  });
+
+  const rev = $("#recRev");
+  rev.addEventListener("input", () => { x.review = rev.value; save(); });
+  $$(".wflag").forEach(b => b.onclick = () => { toggleFlag(x, b.dataset.f); render(); renderSheet(); });
+  bindCredits();
+  bindNomAdd(ui.sheet.kind, x.id);
+  mountHubSheet(ui.sheet.kind, x.id, rev, () => (isA ? album : track)(x.id), isA ? x.artist : "");
+  if (he) {
+    $("#hallNote").oninput = (e) => { const h = hallEntry(x.id); if (h) { h.note = e.target.value; save(); } };
+    $("#hallDel").onclick = () => { hallRemove(x.id); ui.pop = null; renderSheet(); toast("명예의 전당에서 삭제했습니다"); };
+  }
+  $$("[data-tab]", el.win).forEach(b => b.onclick = () => setWinTab(+b.dataset.tab));
+  $$("[data-pop]", el.win).forEach(b => b.onclick = () => {
+    const k = b.dataset.pop;
+    if (k === "hall" && !he) { hallAdd(x.id); ui.pop = "hall"; renderSheet(); return toast("명예의 전당에 추가했습니다"); }
+    setPop(ui.pop === k ? null : k);
+  });
+  const todo = {
+    close: closeSheet,
+    album: () => openSheet("album", x.albumId),
+    clear: () => { set(null); renderSheet(); },
+    add: () => {
+      const name = prompt("곡 제목");
+      if (!name) return;
+      mark("곡 추가");
+      db.tracks.push(mkTrack({ title: name, no: ts.length + 1 }, x.id, x.artist, 0));
+      save(); renderSheet();
+    },
+    refetch: () => { setWinTab(0); refetchTracks(x); },
+    date: () => fetchDate(x),
+    astitle: () => { a.titleTrackId = isTitleTrack(x) ? null : x.id; save(); renderSheet(); },
+    edit: () => isA ? openManual(x) : openTrackEdit(x),
+    del: () => isA ? deleteAlbum(x) : deleteTrack(x)
   };
-  $(".topage", box).onclick = () => openSheet("track", t.id);
+  $$("[data-do]", el.win).forEach(b => b.onclick = () => { setPop(null); todo[b.dataset.do](); });
+}
+/* 큰 커버 창의 점수 막대: 줄을 좌우로 끌면 끈 만큼 점수가 바뀐다 */
+function bindBar(row, get, set) {
+  row.addEventListener("pointerdown", (e) => {
+    if (e.button) return;
+    const x0 = e.clientX, w = row.clientWidth;
+    const base = isNum(get()) ? get() : clamp((x0 - row.getBoundingClientRect().left) / w * 10);
+    let on = false;
+    delete row.dataset.moved;
+    const move = (m) => {
+      if (m.pointerId !== e.pointerId) return;
+      if (!on) { if (Math.abs(m.clientX - x0) < 6) return; on = true; row.dataset.moved = 1; row.setPointerCapture(e.pointerId); }
+      const v = clamp(r1(base + (m.clientX - x0) / w * 10));
+      if (v !== get()) set(v);
+    };
+    const end = (m) => {
+      if (m.pointerId !== e.pointerId) return;
+      row.removeEventListener("pointermove", move);
+      for (const t of ["pointerup", "pointercancel"]) removeEventListener(t, end);
+    };
+    row.addEventListener("pointermove", move);
+    for (const t of ["pointerup", "pointercancel"]) addEventListener(t, end);
+  });
+}
+async function fetchDate(a) {
+  toast("발매일을 가져오는 중…");
+  const m = await fetchAlbumMeta(a.appleId, db.settings.country);
+  if (!m || !m.date) return toast("발매일을 찾지 못했습니다");
+  a.date = m.date; if (!a.year) a.year = m.year; save();
+  if (ui.sheet && ui.sheet.kind === "album" && ui.sheet.id === a.id) renderSheet();
+  toast("발매일을 채웠습니다");
+}
+function deleteAlbum(a) {
+  if (!confirm(`"${a.title}"과(와) 수록곡 기록을 삭제할까요?\n\n삭제한 뒤에도 Ctrl+Z(맥은 ⌘Z)로 되돌릴 수 있습니다.`)) return;
+  mark("앨범 삭제");
+  db.albums = db.albums.filter(x => x.id !== a.id);
+  db.tracks = db.tracks.filter(t => t.albumId !== a.id);
+  save(); closeSheet(); render(); toast("삭제했습니다 · Ctrl+Z로 되돌리기");
+}
+function deleteTrack(t) {
+  if (!confirm(`"${t.title}"을(를) 삭제할까요?`)) return;
+  mark("곡 삭제");
+  db.tracks = db.tracks.filter(x => x.id !== t.id);
+  save(); closeSheet(); render(); toast("삭제했습니다 · Ctrl+Z로 되돌리기");
+}
+function openTrackEdit(t) {
+  el.dlgTitle.textContent = "곡 정보 수정";
+  el.dlgBody.innerHTML = `
+    <label class="field"><span>곡 제목</span><input id="tName" value="${esc(t.title)}" autocomplete="off"></label>
+    <label class="field"><span>국문 곡 제목</span><input id="tNameKo" value="${esc(t.titleKo || "")}" autocomplete="off"></label>
+    <div class="rate-actions" style="margin-top:6px"><button class="btn primary" id="tSave">저장</button></div>`;
+  $("#tSave").onclick = () => {
+    const x = track(t.id);
+    if (!x) return closeDlg();
+    mark("곡 정보 수정");
+    x.title = $("#tName").value.trim() || x.title;
+    setKo(x, $("#tNameKo").value);
+    save(); render(); renderSheet(); closeDlg(); toast("저장했습니다");
+  };
+  openDlg();
 }
 function syncAvgBtn(a) {
   const btn = $("#useAvg"), av = trackAvg(a.id);
@@ -2438,129 +2682,6 @@ function mergeTracks(a, ts) {
     db.tracks.push(nt);
   }
   save(); render(); renderSheet();
-}
-
-/* ---------- 곡 시트 ---------- */
-function renderTrackSheet() {
-  const t = track(ui.sheet.id);
-  if (!t) return closeSheet();
-  const a = t.albumId ? album(t.albumId) : null;
-  const cov = a ? a.cover : "";
-  tintFrom(cov);
-  const sibs = a ? albumTracks(a.id) : [];
-  const myCred = creditsOf(t.artist).map(n => primaryKey(akey(n)));
-  const sameArtist = db.tracks.filter(x => x.id !== t.id && isNum(x.rating)
-    && creditsOf(x.artist || (album(x.albumId) || {}).artist).map(n => primaryKey(akey(n))).some(k => myCred.includes(k)))
-    .sort((x, y) => y.rating - x.rating);
-  const rank = sameArtist.filter(x => x.rating > (t.rating ?? -1)).length + 1;
-  el.sheetBody.innerHTML = `
-    <div class="hero">
-      ${cov ? `<img class="wash" src="${esc(cov)}" alt="">` : ""}
-      <div class="hero-row">
-        <div class="hero-art" style="${cov ? "" : `background:${fauxCover(t.title, t.artist)}`}">${cov ? `<img src="${esc(cov)}" alt="">` : ""}</div>
-        <div style="min-width:0">
-          <h1>${esc(nameT(t))}${isTitleTrack(t) ? ` <span class="ttag" style="vertical-align:middle">타이틀</span>` : ""}${flagTags(t)}</h1>
-          <div class="who">${creditLinks(t.artist)}</div>
-          <div class="facts">${[a ? nameA(a) : (t.album || "싱글"), dur(t.ms), a ? (a.date ? fmtDate(a.date) : (a.year || "")) : ""].filter(Boolean).map(esc).join(" · ")}</div>
-        </div>
-      </div>
-    </div>
-
-    <div class="sec">
-      <h3>곡 점수</h3>
-      <div class="raterow">
-        <span class="bigscore" id="bigVal" style="color:${hue(t.rating)}" tabindex="0">${isNum(t.rating) ? fmt(t.rating) : "–"}<span class="of">/10</span></span>
-        <div class="rangewrap"><input type="range" id="rng" min="0" max="10" step="0.1" value="${t.rating ?? 0}"></div>
-        <input class="numin" id="numVal" inputmode="decimal" value="${isNum(t.rating) ? fmt(t.rating) : ""}" placeholder="–">
-      </div>
-      <div class="rate-actions">
-        <button class="btn ghost" id="clearRate">지우기</button>
-        ${isNum(t.rating) && sameArtist.length ? `<span class="hint">${esc(t.artist)} 곡 중 ${rank}위 / ${sameArtist.length + 1}곡</span>` : `<span class="hint">0.1점 단위</span>`}
-      </div>
-    </div>
-
-    <div class="sec">
-      <h3>내 평가 vs 대중 평가</h3>
-      <div class="marks">${flagButtons(t, "sflag")}</div>
-    </div>
-
-    <div class="sec">
-      <h3>곡 메모</h3>
-      <textarea class="review" id="trkRev" placeholder="이 곡에 대해 남길 말">${esc(t.review)}</textarea>
-    </div>
-
-    ${a ? `<div class="sec">
-      <h3>같은 앨범 · ${esc(nameA(a))}</h3>
-      <div class="tracks">${sibs.map(s => `<div class="lrow" data-id="${esc(s.id)}" style="grid-template-columns:26px 1fr auto">
-        <span class="idx">${s.no}</span>
-        <span class="tt" style="${s.id === t.id ? "font-weight:640" : ""}">${esc(nameT(s))}</span>
-        ${scoreHTML(s.rating, { inert: true })}
-      </div>`).join("")}</div>
-      <div class="rate-actions" style="margin-top:12px"><button class="btn" id="toAlbum">앨범 페이지 열기</button></div>
-    </div>` : ""}
-
-    <div class="sec">
-      <h3>시상 후보</h3>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-        <select class="sel" id="nomCat" style="flex:1;min-width:170px">${catOptions("track")}</select>
-        <button class="btn" id="nomAdd">후보로 추가</button>
-      </div>
-    </div>
-
-    <div class="sec" style="display:flex;gap:10px;flex-wrap:wrap">
-      <button class="btn" id="renameTrack">곡 정보 수정</button>
-      <button class="btn ghost del" id="delTrack" style="margin-left:auto">곡 삭제</button>
-    </div>`;
-
-  const rng = $("#rng"), num = $("#numVal"), bigv = $("#bigVal");
-  paintRange(rng, t.rating);
-  const apply = (v, from) => {
-    rateTrack(t, v);
-    bigv.innerHTML = (isNum(v) ? fmt(v) : "–") + `<span class="of">/10</span>`;
-    bigv.style.color = hue(v);
-    if (from !== "rng") rng.value = isNum(v) ? v : 0;
-    if (from !== "num") num.value = isNum(v) ? fmt(v) : "";
-    paintRange(rng, v);
-  };
-  rng.addEventListener("input", () => apply(r1(+rng.value), "rng"));
-  num.addEventListener("input", () => {
-    const raw = num.value.trim();
-    if (raw === "") return apply(null, "num");
-    const v = parseFloat(raw);
-    if (!isNaN(v)) apply(clamp(r1(v)), "num");
-  });
-  num.addEventListener("blur", () => { num.value = isNum(t.rating) ? fmt(t.rating) : ""; });
-  bindScore(bigv, () => t.rating, (v) => apply(v, "big"));
-  $("#clearRate").onclick = () => apply(null);
-  mountHubSheet("track", t.id, $("#trkRev"), () => track(t.id), "");
-  $("#trkRev").addEventListener("input", (e) => { t.review = e.target.value; save(); });
-  $$(".sflag").forEach(b => b.onclick = () => { toggleFlag(t, b.dataset.f); render(); renderSheet(); });
-  bindCredits();
-  if ($("#toAlbum")) $("#toAlbum").onclick = () => openSheet("album", t.albumId);
-  $$(".sec .lrow").forEach(r => r.onclick = () => { if (r.dataset.id !== t.id) openSheet("track", r.dataset.id); });
-  bindNomAdd("track", t.id);
-  $("#renameTrack").onclick = () => {
-    el.dlgTitle.textContent = "곡 정보 수정";
-    el.dlgBody.innerHTML = `
-      <label class="field"><span>곡 제목</span><input id="tName" value="${esc(t.title)}" autocomplete="off"></label>
-      <label class="field"><span>국문 곡 제목</span><input id="tNameKo" value="${esc(t.titleKo || "")}" autocomplete="off"></label>
-      <div class="rate-actions" style="margin-top:6px"><button class="btn primary" id="tSave">저장</button></div>`;
-    $("#tSave").onclick = () => {
-      const x = track(t.id);
-      if (!x) return closeDlg();
-      mark("곡 정보 수정");
-      x.title = $("#tName").value.trim() || x.title;
-      setKo(x, $("#tNameKo").value);
-      save(); render(); renderSheet(); closeDlg(); toast("저장했습니다");
-    };
-    openDlg();
-  };
-  $("#delTrack").onclick = () => {
-    if (!confirm(`"${t.title}"을(를) 삭제할까요?`)) return;
-    mark("곡 삭제");
-    db.tracks = db.tracks.filter(x => x.id !== t.id);
-    save(); closeSheet(); render(); toast("삭제했습니다 · Ctrl+Z로 되돌리기");
-  };
 }
 
 /* ---------- 아티스트 시트 ---------- */
@@ -4603,9 +4724,10 @@ $("#savechip").style.cursor = "pointer";
 $("#menuBtn").onclick = (e) => { e.stopPropagation(); el.menu.classList.toggle("open"); };
 document.addEventListener("click", () => el.menu.classList.remove("open"));
 el.menu.addEventListener("click", (e) => {
-  const t = e.target.closest("[data-act],[data-theme],[data-c]");
+  const t = e.target.closest("[data-act],[data-theme],[data-c],[data-win]");
   if (!t) return;
   if (t.dataset.theme) { e.stopPropagation(); db.settings.theme = t.dataset.theme; applyTheme(); save(); render(); if (ui.sheet) renderSheet(); return; }
+  if (t.dataset.win) { e.stopPropagation(); db.settings.winLook = t.dataset.win; applyTheme(); save(); return; }
   if (t.dataset.c) { e.stopPropagation(); db.settings.country = t.dataset.c; applyTheme(); save(); return; }
   el.menu.classList.remove("open");
   const act = t.dataset.act;
@@ -4647,7 +4769,7 @@ document.addEventListener("keydown", (e) => {
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z" && !typing) { e.preventDefault(); undo(); return; }
   if (e.key === "Escape") {
     if (el.dlg.classList.contains("show")) closeDlg();
-    else if (ui.sheet) closeSheet();
+    else if (ui.sheet) escSheet();
     else if (Hall.on) Hall.esc();
     else el.menu.classList.remove("open");
     return;
@@ -4733,9 +4855,9 @@ const Hall = (() => {
     for (const [r, g, b, n] of box.values()) {
       const [l, c, h] = oklch(r / n, g / n, b / n);
       const w = Math.pow(n * 4 / d.length, .6) * (c + .01) * (l > .18 && l < .95 ? 1 : .3);
-      if (!best || w > best.w) best = { w, h: Math.round(h), c: Math.min(c, .16) };
+      if (!best || w > best.w) best = { w, h: Math.round(h), c: Math.min(c, .16), l, cc: Math.min(c, .24) };
     }
-    return { h: best.h, c: best.c };
+    return { h: best.h, c: best.c, l: best.l, cc: best.cc };
   }
   function oklch(...rgb) {
     const [r, g, b] = rgb.map(v => (v /= 255) <= .04045 ? v / 12.92 : Math.pow((v + .055) / 1.055, 2.4));
@@ -4997,7 +5119,7 @@ const Hall = (() => {
     if (d) { e.preventDefault(); ctl.step(d); }
     else if (e.key === "Enter" && document.activeElement === root) { e.preventDefault(); ctl.open(); }
   }, true);
-  return { open, link, refresh, esc: esc_, get on() { return on; } };
+  return { open, link, refresh, tone, big, esc: esc_, get on() { return on; } };
 })();
 
 /* ---------- 명예의 전당 편집 ---------- */
