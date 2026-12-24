@@ -336,7 +336,15 @@ body.noglass .w-wash{display:none}
 .v-jacket .w-seg .tb{padding:3px 0;border-radius:0;color:inherit;opacity:.72;background:none}
 .v-jacket .w-seg .tb.on{opacity:1;background:none;box-shadow:0 2px}
 .v-jacket .w-pn{flex:1;min-height:0;margin-top:10px;display:flex;flex-direction:column;gap:10px}
-.v-jacket .w-pn .tracks{overflow-y:auto;overscroll-behavior:contain;margin:0 -8px;padding:0 8px}
+.v-jacket .w-pn .tracks{overflow:hidden auto;overscroll-behavior:contain;margin:0 -8px;padding:0 8px}
+/* 스크롤 막대: 속지 글씨색으로 얇게, 수록곡 막대는 속지 오른쪽 끝에 붙인다 */
+.v-jacket ::-webkit-scrollbar{width:10px;height:10px}
+.v-jacket ::-webkit-scrollbar-track,.v-jacket ::-webkit-scrollbar-corner{background:transparent}
+.v-jacket ::-webkit-scrollbar-button{display:none;width:0;height:0}
+.v-jacket ::-webkit-scrollbar-thumb{min-height:36px;border:3px solid transparent;border-radius:9px;background:color-mix(in srgb,currentColor 38%,transparent) padding-box}
+.v-jacket ::-webkit-scrollbar-thumb:hover,.v-jacket ::-webkit-scrollbar-thumb:active{border-width:2px;background-color:color-mix(in srgb,currentColor 62%,transparent)}
+@supports not selector(::-webkit-scrollbar){.v-jacket :is(.tracks,.review){scrollbar-width:thin;scrollbar-color:color-mix(in srgb,currentColor 38%,transparent) transparent}}
+@media (hover:hover) and (pointer:fine){.v-jacket .w-pn .tracks{--e:calc(var(--pr,28px) - 3px);margin-right:calc(var(--e)*-1);padding-right:calc(var(--e) - 10px);scrollbar-gutter:stable}}
 .v-jacket .trow{padding:1px 8px;flex:none}
 .v-jacket .trow .score{height:26px}
 .v-jacket .trow .tt{font-weight:560}
@@ -622,7 +630,7 @@ body.noglass .tabbar button.on{background:none}
   .v-cover .w-r{overflow:visible;padding:16px 16px 26px}
   .v-cover .w-ic:not(.on){background:color-mix(in srgb,var(--elev) 88%,transparent);box-shadow:0 1px 6px rgba(0,0,0,.16)}
   .v-cover .bigscore{font-size:46px}
-  .v-jacket{width:100%;height:100%}
+  .v-jacket{--pr:18px;width:100%;height:100%}
   .v-jacket>.sheet-body{flex-direction:column}
   .v-jacket .w-cv{width:100%;height:30%;aspect-ratio:auto;border-radius:5px 5px 0 0}
   .w-bk{width:100%;height:70%;padding:16px 18px 14px;border-radius:0 0 5px 5px;transform-origin:50% 0}
