@@ -389,6 +389,37 @@ body.noglass .hero .wash,body.noglass .hero::after{display:none}
 .ttag{display:inline-block;font-size:10.5px;font-weight:600;letter-spacing:0;padding:1px 5px;border-radius:5px;
   background:color-mix(in srgb,var(--accent) 15%,transparent);color:var(--accent);vertical-align:1px}
 
+/* 리퀴드 글래스: settings.winGlass. 창(재킷은 속지)이 뒤 화면을 비춘다.
+   글씨는 유리 색을 섞은 바탕과 흐림으로 지키고, 가장자리 굴절은 크로미움에서만 더한다. */
+.lg{--gl:var(--elev);--gla:70%;--lens: ;--rim:rgba(255,255,255,.85);--rim2:rgba(255,255,255,.28)}
+[data-theme="dark"] .lg{--gla:56%;--rim:rgba(255,255,255,.42);--rim2:rgba(255,255,255,.1)}
+.lgwin .scrim:has(+.sheet.show){background:rgba(0,0,0,.16);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px)}
+[data-theme="dark"] .lgwin .scrim:has(+.sheet.show){background:rgba(0,0,0,.34)}
+.lgwin .sheet{transition:none}
+.lg:not(.v-jacket),.lg .w-bk{background:color-mix(in srgb,var(--gl) var(--gla),transparent);
+  -webkit-backdrop-filter:blur(16px) saturate(190%);backdrop-filter:blur(14px) var(--lens) saturate(190%)}
+.lg.v-jacket{transform-style:flat}
+.lg:not(.v-jacket){--text-2:color-mix(in srgb,var(--text) 78%,transparent);--text-3:color-mix(in srgb,var(--text) 72%,transparent);
+  --field:color-mix(in srgb,var(--text) 9%,transparent);--chip:color-mix(in srgb,var(--text) 9%,transparent);--chip-h:color-mix(in srgb,var(--text) 16%,transparent);--sunken:color-mix(in srgb,var(--text) 7%,transparent);
+  border-radius:30px;--rims:inset 0 0 0 1px var(--rim2),inset 1.5px 1.5px 1px -.5px var(--rim),inset -1.5px -1.5px 1px -.5px var(--rim2),inset 0 0 22px 2px var(--rim2);box-shadow:0 30px 80px rgba(0,0,0,.34),0 2px 8px rgba(0,0,0,.12),var(--rims)}
+.lg:not(.v-jacket)::after,.lg .w-bk::after{content:"";position:absolute;inset:0;z-index:8;border-radius:inherit;pointer-events:none;
+  box-shadow:inset 0 0 0 1px var(--rim2),inset 1.5px 1.5px 1px -.5px var(--rim),inset -1.5px -1.5px 1px -.5px var(--rim2),inset 0 0 22px 2px var(--rim2)}
+.lg.v-cover{--gl:color-mix(in srgb,var(--wc,var(--sunken)) 16%,var(--elev))}
+.lg .w-bk{--gl:var(--wg,var(--wc,#3a3a3d));--gla:76%}
+:root:not([data-theme="dark"]) .lg:not(.v-jacket) :is(.score .v,.bigscore,.sld,.sc,.stat .v){filter:brightness(.55) saturate(1.3)}
+.lg .hero::after{display:none}
+.lg .hero .wash{-webkit-mask:linear-gradient(#000 45%,transparent 75%);mask:linear-gradient(#000 45%,transparent 75%)}
+.lg .stat{background:color-mix(in srgb,var(--elev) 45%,transparent)}
+.lg .w-wash{opacity:.55}
+.lg .w-wash::after{display:none}
+.lg.v-split .w-tools{background:none}
+.lg.v-split .scrolled>.w-tools,.lg.set .st-demo{background:none;-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px)}
+.lg.set .st-demo{background:var(--sunken);box-shadow:none}
+.lg .w-pop{background:var(--elev)}
+/* 창 전체가 스크롤될 때는 덧씌운 빛이 내용과 함께 밀리므로 창 자체의 안쪽 그림자만 쓴다 */
+.lg.plain::after{display:none}
+@media (max-width:820px),(max-height:560px){.lg:not(.v-jacket)::after{display:none}}
+
 /* ============ 곡 테이블 ============ */
 .thead,.lrow{display:grid;grid-template-columns:34px 1fr 1.1fr 62px 48px;gap:12px;align-items:center}
 .thead{padding:0 10px 8px;font-size:12px;color:var(--text-3);border-bottom:.5px solid var(--sep);position:sticky;top:53px;background:var(--bg);z-index:5}
@@ -2144,6 +2175,7 @@ function applyTheme() {
   document.documentElement.dataset.theme = dark ? "dark" : "light";
   document.body.classList.toggle("glass", !!db.settings.glass);
   document.body.classList.toggle("noglass", !db.settings.glass);
+  document.body.classList.toggle("lgwin", !!db.settings.winGlass);
 }
 mq.addEventListener("change", () => { if (db.settings.theme === "auto") { applyTheme(); render(); if (ui.sheet) renderSheet(); } });
 
@@ -2477,9 +2509,41 @@ function renderSheet(fresh) {
     else if (ui.sheet.kind === "settings") { HubLinks.unmount(); renderSettings(); }
     else renderArtistSheet();
   }
+  el.win.classList.toggle("lg", !!db.settings.winGlass);
+  if (db.settings.winGlass) lens(el.win.classList.contains("v-jacket") ? $(".w-bk", el.win) : el.win);
   /* 다시 그릴 때는 보던 자리를 지킨다 */
   [el.win, $("[data-sc]", el.win), $("#tracks", el.win)].forEach((n, i) => { if (n) n.scrollTop = fresh === true ? 0 : at[i]; });
 }
+
+/* 유리 가장자리의 굴절: 둥근 사각형의 테두리 안쪽만 뒤 화면을 안으로 끌어오는 변위 지도를 만든다.
+   backdrop-filter의 SVG 필터는 크로미움에서만 그려지므로 다른 브라우저는 흐림만 쓴다. */
+const LENS = !!(navigator.userAgentData && navigator.userAgentData.brands.some(b => b.brand === "Chromium"));
+let lensKey = "";
+function lens(node) {
+  if (!LENS || !node) return;
+  const w = node.offsetWidth, h = node.offsetHeight, rad = Math.max(...getComputedStyle(node).borderRadius.split(" ").map(parseFloat)), key = [w, h, rad].join();
+  if (!w || !h) return;
+  if (key !== lensKey) {
+    lensKey = key;
+    const c = document.createElement("canvas"), W = c.width = Math.round(w / 2), H = c.height = Math.round(h / 2), g = c.getContext("2d"), im = g.createImageData(W, H), B = 26, R = Math.max(rad, B);
+    for (let y = 0, i = 0; y < H; y++) for (let x = 0; x < W; x++, i += 4) {
+      const px = x * 2 + 1 - w / 2, py = y * 2 + 1 - h / 2, qx = Math.abs(px) - w / 2 + R, qy = Math.abs(py) - h / 2 + R;
+      const d = R - (Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0));
+      const m = d < B ? Math.pow(1 - Math.max(d, 0) / B, 1.8) : 0;
+      let nx = 0, ny = 0;
+      if (m) { if (qx > 0 && qy > 0) { const l = Math.hypot(qx, qy); nx = qx / l; ny = qy / l; } else if (qx > qy) nx = 1; else ny = 1; }
+      im.data[i] = 128 - Math.sign(px) * nx * m * 127; im.data[i + 1] = 128 - Math.sign(py) * ny * m * 127; im.data[i + 2] = 128; im.data[i + 3] = 255;
+    }
+    g.putImageData(im, 0, 0);
+    let f = $("#lensDefs");
+    if (!f) { f = document.createElement("div"); f.id = "lensDefs"; f.style.cssText = "position:absolute;width:0;height:0;overflow:hidden"; f.setAttribute("aria-hidden", "true"); document.body.append(f); }
+    f.innerHTML = `<svg width="0" height="0"><filter id="lens" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB"><feImage href="${c.toDataURL()}" x="0" y="0" width="${w}" height="${h}" preserveAspectRatio="none" result="m"/><feDisplacementMap in="SourceGraphic" in2="m" scale="110" xChannelSelector="R" yChannelSelector="G"/></filter></svg>`;
+  }
+  el.win.style.setProperty("--lens", "url(#lens)");
+}
+addEventListener("resize", () => { if (ui.sheet && db.settings.winGlass) lens(el.win.classList.contains("v-jacket") ? $(".w-bk", el.win) : el.win); });
+
+el.sheetBody.addEventListener("scroll", (e) => { if (e.target.matches("[data-sc]")) e.target.classList.toggle("scrolled", e.target.scrollTop > 4); }, true);
 
 /* ---------- 평가 기준 시트 ---------- */
 const SCALE = [
@@ -2568,6 +2632,7 @@ function renderSettings() {
       + row("제목", seg("titleLang", koOn() ? "ko" : "en", [["en", "영문"], ["ko", "국문"]]))
       + sw("tidy", "‘- EP’ 꼬리표 감추기", S.tidy) + sw("glass", "유리 효과", S.glass),
     () => `<h3 style="margin-top:0">앨범 · 곡 창</h3><div class="st-tiles">${WIN_LOOKS.map(k => tile("winLook", k, winLook(), WIN_ART[k][0], `<svg viewBox="0 0 96 60" fill="currentColor" stroke-width="3" stroke-linecap="round"><g>${WIN_ART[k][1].replace(/<path/g, `<path stroke="currentColor" opacity=".55"`)}</g></svg>`)).join("")}</div>
+      <div style="margin-top:8px">${sw("winGlass", "리퀴드 글래스", S.winGlass)}</div>
       <h3>점수 슬라이더</h3><div class="st-demo"><span class="bigscore set" id="stVal"><span class="v"></span></span><div class="rangewrap"><div class="sld" id="stSld"></div></div></div>
       <div class="st-tiles sl">${Object.keys(SLIDERS).map(k => tile("slider", k, sldKey(), SLIDERS[k][0], mini(k))).join("")}</div>`,
     () => act("json", "JSON으로 내보내기") + act("csv", "CSV로 내보내기") + act("import", "파일에서 가져오기") + act("snaps", "복구 지점")
@@ -2646,6 +2711,8 @@ function winTone(a) {
     const l = t.l == null ? .46 : t.l, dark = l >= .6;
     el.win.style.setProperty("--wc", `oklch(${dark ? Math.max(l, .68).toFixed(3) : Math.min(l, .52).toFixed(3)} ${(t.cc == null ? t.c : t.cc).toFixed(3)} ${t.h})`);
     el.win.style.setProperty("--wf", dark ? "#141214" : "#fff");
+    /* 유리일 때는 뒤가 비치는 만큼 글씨색에서 더 떨어진 색을 쓴다 */
+    el.win.style.setProperty("--wg", `oklch(${(dark ? Math.max(l, .8) : Math.min(l, .4)).toFixed(3)} ${((t.cc == null ? t.c : t.cc) * .9).toFixed(3)} ${t.h})`);
   });
 }
 function rowHTML(t, cur) {
@@ -2665,7 +2732,7 @@ function renderRecSheet() {
   tintFrom(art.cover);
   el.win.className = "win v-" + look;
   el.win.dataset.cover = art.cover || art.title;
-  for (const k of ["--wc", "--wf"]) el.win.style.removeProperty(k);
+  for (const k of ["--wc", "--wf", "--wg"]) el.win.style.removeProperty(k);
 
   const big = Hall.big(art.cover || "");
   const cover = `<div class="w-cv">${art.cover
