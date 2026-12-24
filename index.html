@@ -1202,6 +1202,7 @@ function save(immediate) {
   storageOK = true;
   if (!ghOn()) { setSave(statusText()); return; }
   ghDirty = true;
+  if (!gh.pending) { gh.pending = true; saveGH(); }   // 창을 닫았다 열어도 못 올린 변경이 있음을 안다
   setSave("변경됨 · 곧 올림");
   clearTimeout(pushT);
   if (immediate) push(); else pushT = setTimeout(push, 4000);
@@ -1210,6 +1211,9 @@ function save(immediate) {
 /* ---------- 올리기 ----------
    덮어쓰기 전에 저장소를 먼저 읽어, 기록이 크게 줄어드는 업로드는 반드시 물어본다.
    (오래된 사본을 든 기기가 조용히 최신본을 밀어내는 사고를 막는다.) */
+/* baseAt: 마지막으로 맞춘 내용의 저장 시각. 저장소가 그 뒤에 바뀌었으면 다른 기기가 고친 것이다.
+   내 저장 시각이 더 늦다는 것만으로 덮으면, 그 변경이 묻지도 않고 사라진다. */
+const foreignChange = (res) => !(gh.sha && res.sha === gh.sha) && !!gh.baseAt && (res.data.updatedAt || 0) > gh.baseAt;
 function shrinkWarn(remote) {
   const rA = (remote.albums || []).length, rT = (remote.tracks || []).length;
   const lA = db.albums.length, lT = db.tracks.length;
@@ -1228,11 +1232,14 @@ async function push(force) {
     if (!force) {
       const res = await ghFetch();
       if (res && !res.missing) {
+        const foreign = foreignChange(res);
         gh.sha = res.sha;
         const w = shrinkWarn(res.data);
         const remoteNewer = (res.data.updatedAt || 0) > (db.updatedAt || 0);
-        if (w || remoteNewer) {
+        if (w || remoteNewer || foreign) {
           syncing = false;
+          // 가려진 창에서는 확인 창이 뜨지 않고 취소로 끝나므로, 다시 열었을 때 묻는다.
+          if (document.hidden) { setSave("확인 필요"); return; }
           const when = res.data.updatedAt
             ? new Date(res.data.updatedAt).toLocaleString("ko-KR", { month: "long", day: "numeric", hour: "2-digit", minute: "2-digit" })
             : "알 수 없는 시각";
@@ -1240,17 +1247,19 @@ async function push(force) {
             ? `잠깐 — 저장소에는 앨범 ${w.rA}장 · 곡 ${w.rT}곡이 있는데, 이 기기에는 앨범 ${w.lA}장 · 곡 ${w.lT}곡뿐입니다.\n` +
               `그대로 올리면 저장소 기록이 줄어듭니다 (마지막 저장 ${when}).\n\n` +
               `확인 = 저장소 내용을 받아옵니다 (권장)\n취소 = 이 기기 내용으로 저장소를 덮어씁니다`
-            : `다른 기기에서 더 최근에 수정했습니다 (${when}).\n\n` +
-              `확인 = 저장소 내용을 받아옵니다 (권장)\n취소 = 이 기기 내용으로 덮어씁니다`;
+            : `다른 기기에서${remoteNewer ? " 더 최근에" : "도"} 수정했습니다 (${when}).\n\n` +
+              `확인 = 저장소 내용을 받아옵니다${remoteNewer ? " (권장)" : ""}\n취소 = 이 기기 내용으로 덮어씁니다\n\n` +
+              `고르지 않은 쪽의 최근 변경은 사라집니다. 이 기기 내용은 복구 지점에 남겨 둡니다.`;
           await maybeSnapshot(true);
           if (confirm(msg)) { adopt(res); return; }
           return push(true);
         }
       }
     }
+    const sentAt = db.updatedAt;
     const sha = await ghWrite(db, `기록 갱신 · 앨범 ${db.albums.length} 곡 ${db.tracks.length}`, gh.sha);
-    gh.sha = sha; gh.lastSync = now(); saveGH();
     if (saveSeq === seq) ghDirty = false;
+    gh.sha = sha; gh.lastSync = now(); gh.baseAt = sentAt; gh.pending = ghDirty; saveGH();
   } catch (e) {
     if (e.conflict && !force) {
       syncing = false;
@@ -1273,7 +1282,7 @@ function adopt(res) {
   db = normalize(res.data);
   dropArtIdx();
   LS.set(KEY, JSON.stringify(db));
-  gh.sha = res.sha; gh.lastSync = now(); saveGH();
+  gh.sha = res.sha; gh.lastSync = now(); gh.baseAt = res.data.updatedAt || 0; gh.pending = false; saveGH();
   ghDirty = false;
   syncing = false;
   applyTheme();
@@ -1295,12 +1304,15 @@ async function pull(quiet) {
       await push();
       return;
     }
-    gh.sha = res.sha;
+    const foreign = foreignChange(res);
     const remote = normalize(res.data);
     const rAt = res.data.updatedAt || 0, lAt = db.updatedAt || 0;
     const empty = !db.albums.length && !db.tracks.length;
     if (rAt > lAt || empty) {
-      if (!empty && !quiet) await maybeSnapshot(true);
+      // 이 기기에 못 올린 변경이 있으면 조용히 버리지 않고 push에서 어느 쪽을 남길지 묻는다.
+      if (!empty && gh.pending && foreign) { syncing = false; push(); return; }
+      gh.sha = res.sha; gh.baseAt = rAt; gh.pending = false;
+      if (!empty) await maybeSnapshot(true);
       clearTimeout(pushT);
       db = remote;
       LS.set(KEY, JSON.stringify(db));
@@ -1314,6 +1326,7 @@ async function pull(quiet) {
       if (!quiet) toast("다른 기기의 기록을 불러왔습니다");
       return;
     }
+    if (lAt <= rAt) { gh.sha = res.sha; gh.baseAt = rAt; gh.pending = false; }
     gh.lastSync = now(); saveGH();
     syncing = false;
     setSave(statusText());
@@ -1338,6 +1351,7 @@ async function resolveConflict() {
   let res;
   try { res = await ghFetch(); } catch (e) { toast("충돌을 확인하지 못했습니다"); return null; }
   if (res.missing) { gh.sha = null; return "push"; }
+  if (document.hidden) { setSave("확인 필요"); return null; }
   gh.sha = res.sha;
   const rAt = res.data.updatedAt || 0;
   const when = rAt ? new Date(rAt).toLocaleString("ko-KR", { month: "long", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "알 수 없는 시각";
@@ -1352,7 +1366,7 @@ async function resolveConflict() {
   mark("원격 내용 받기");
   db = normalize(res.data);
   LS.set(KEY, JSON.stringify(db));
-  gh.lastSync = now(); saveGH();
+  gh.lastSync = now(); gh.baseAt = rAt; gh.pending = false; saveGH();
   ghDirty = false;
   applyTheme();
   setSave(statusText());
@@ -5000,7 +5014,7 @@ function openGHConfig() {
   $("#ghSave").onclick = async () => {
     const cfg = readCfg();
     if (!cfg.repo || !cfg.token) return hint("저장소와 토큰을 모두 채워 주세요.");
-    Object.assign(gh, cfg, { sha: null, lastSync: 0 });
+    Object.assign(gh, cfg, { sha: null, lastSync: 0, baseAt: 0, pending: false });
     saveGH();
     hint(`<span class="spin"></span> 동기화 중…`);
     await pull(false);
