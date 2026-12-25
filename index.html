@@ -6291,6 +6291,7 @@ const Pl = (() => {
   document.addEventListener("visibilitychange", () => { if (document.hidden && dirtyPl) sync(); });
 
   /* ---------- 파일 ---------- */
+  // 추가한 날짜는 수정일로 본다. "추가된 날짜"는 보관함 기준이라 플레이리스트에만 있는 곡은 비어 있다(형진 2026-12-26).
   const musicDate = (s) => {
     const m = /(\d{4})\D+(\d{1,2})\D+(\d{1,2})\D*?(오전|오후)?\s*(\d{1,2}):(\d{2})/.exec(s || "");
     if (!m) { const t = Date.parse(s); return t ? Math.round(t / 1000) : 0; }
@@ -6301,10 +6302,10 @@ const Pl = (() => {
     const b = new Uint8Array(buf), enc = b[0] === 0xFF && b[1] === 0xFE ? "utf-16le" : b[0] === 0xFE && b[1] === 0xFF ? "utf-16be" : "utf-8";
     const lines = new TextDecoder(enc).decode(b).split(/\r\n|\r|\n/).filter(Boolean), head = (lines[0] || "").replace(/^\ufeff/, "").split("\t");
     const col = (...n) => head.findIndex(h => n.includes(h.trim()));
-    const c = [col("이름", "Name"), col("아티스트", "Artist"), col("앨범", "Album"), col("시간", "Time"), col("추가된 날짜", "추가한 날짜", "Date Added"), col("재생 횟수", "Plays"), col("연도", "Year"), col("트랙 개수", "Track Count")];
+    const c = [col("이름", "Name"), col("아티스트", "Artist"), col("앨범", "Album"), col("시간", "Time"), col("수정일", "Date Modified"), col("재생 횟수", "Plays"), col("연도", "Year"), col("트랙 개수", "Track Count"), col("추가된 날짜", "추가한 날짜", "Date Added")];
     if (c[0] < 0 || c[1] < 0 || c[2] < 0) throw new Error("음악 앱에서 내보낸 재생목록 파일이 아닙니다");
     const num = (v) => { const p = String(v || "").split(":").map(Number); return p.length > 1 ? p.reduce((s, x) => s * 60 + x, 0) : p[0] || 0; };
-    return lines.slice(1).map(l => { const v = l.split("\t"), g = (i) => (c[i] < 0 ? "" : (v[c[i]] || "").trim()); return [g(0), g(1), g(2), num(g(3)), musicDate(g(4)), +g(5) || 0, +g(6) || 0, +g(7) || 0]; }).filter(r => r[0]);
+    return lines.slice(1).map(l => { const v = l.split("\t"), g = (i) => (c[i] < 0 ? "" : (v[c[i]] || "").trim()); return [g(0), g(1), g(2), num(g(3)), musicDate(g(4)) || musicDate(g(8)), +g(5) || 0, +g(6) || 0, +g(7) || 0]; }).filter(r => r[0]);
   }
   async function load(file) {
     try {
