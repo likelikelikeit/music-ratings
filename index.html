@@ -846,6 +846,9 @@ html[data-theme=dark] .hrec>img,html[data-theme=dark] .hrec>.ph{box-shadow:0 0 0
 @media (min-width:821px) and (max-width:1000px){.brand em{display:none}.bar-in{gap:8px;padding-left:14px;padding-right:14px}#topSeg button{padding-left:7px;padding-right:7px}}
 
 /* 국문 제목 채우기 */
+.resth{margin:26px 0 12px;font-size:14px;font-weight:620;color:var(--text-2)}
+#tlist .resth{padding:0 10px}
+.resth:first-child{margin-top:14px}
 .koh{margin:18px 0 8px;font-size:13.5px;font-weight:620}
 .koc{display:flex;align-items:center;gap:9px;padding:6px 0;font-size:14px;cursor:pointer}
 .koc input{width:17px;height:17px;accent-color:var(--accent)}
@@ -1042,7 +1045,8 @@ function dispT(title) {
 /* 화면에 보일 제목. 설정이 국문이면 국문 제목을, 없으면 원래 제목을 쓴다.
    저장·매칭에는 언제나 title(영문)을 쓰므로 바꿔도 기록이 섞이지 않는다. */
 const koOn = () => db.settings.titleLang === "ko";
-const nameT = (t) => (koOn() && t.titleKo) || t.title;
+// iTunes는 ↀ 같은 기호를 "&#8576;"로 준다
+const nameT = (t) => ((koOn() && t.titleKo) || t.title).replace(/&#(\d{2,6});/g, (_, n) => String.fromCodePoint(+n));
 const nameA = (a) => dispT(nameT(a));
 const nameAT = (t) => { const a = t.albumId ? album(t.albumId) : null; return a ? nameA(a) : dispT(albumTitleOf(t)); };
 const koHit = (t, q) => hit(t.titleKo, q);
@@ -2323,13 +2327,14 @@ function render() {
 const hit = (s, q) => String(s || "").toLowerCase().includes(q);
 
 /* ---------- 앨범 ---------- */
-function albumsVisible() {
+/* rest를 주면 검색어에는 맞지만 필터에 가려진 것만 준다. 필터를 켠 줄 모르고 찾다가 없는 줄 알게 되는 일을 막는다. */
+function albumsVisible(rest) {
   const q = ui.q.trim().toLowerCase();
+  if (rest && !q) return [];
   let list = db.albums.filter(a => {
-    if (ui.albFilter === "rated" && !isNum(a.rating)) return false;
-    if (ui.albFilter === "unrated" && isNum(a.rating)) return false;
-    if (!inPeriod(a, true)) return false;
-    if (ui.flagFilter && !hasFlag(a, ui.flagFilter)) return false;
+    const fit = !(ui.albFilter === "rated" && !isNum(a.rating)) && !(ui.albFilter === "unrated" && isNum(a.rating))
+      && inPeriod(a, true) && !(ui.flagFilter && !hasFlag(a, ui.flagFilter));
+    if (fit === !!rest) return false;
     if (!q) return true;
     return hit(a.title, q) || hit(dispT(a.title), q) || koHit(a, q) || hit(artistHay(a.artist), q)
       || hit(a.genre, q) || hit(a.year, q) || hit(a.date, q);
@@ -2357,8 +2362,14 @@ function coverFail(img) {
   d.textContent = t;
   img.replaceWith(d);
 }
+const restHead = (n, unit) => `<h3 class="resth">필터에 가려진 검색 결과 ${n}${unit}</h3>`;
 function renderAlbums() {
-  const list = albumsVisible();
+  const list = albumsVisible(), rest = albumsVisible(true);
+  const cards = (l) => `<div class="grid">${l.map(a => `
+      <button class="card" data-id="${esc(a.id)}">
+        <div class="art">${artHTML(a)}${badgeHTML(a.rating)}</div>
+        <div class="meta"><div class="t">${esc(nameA(a))}</div><div class="a">${esc(nameR(a))}</div></div>
+      </button>`).join("")}</div>`;
   el.wrap.innerHTML = `
     <div class="toolbar">
       <div class="seg sm" id="albFilter">
@@ -2375,11 +2386,7 @@ function renderAlbums() {
       </select>
       <span class="count">${list.length}장${db.albums.length !== list.length ? ` / ${db.albums.length}장` : ""}${periodNote()}</span>
     </div>
-    ${list.length ? `<div class="grid" id="grid">${list.map(a => `
-      <button class="card" data-id="${esc(a.id)}">
-        <div class="art">${artHTML(a)}${badgeHTML(a.rating)}</div>
-        <div class="meta"><div class="t">${esc(nameA(a))}</div><div class="a">${esc(nameR(a))}</div></div>
-      </button>`).join("")}</div>`
+    ${list.length || rest.length ? `<div id="grid">${list.length ? cards(list) : ""}${rest.length ? restHead(rest.length, "장") + cards(rest) : ""}</div>`
       : emptyHTML(db.albums.length ? "조건에 맞는 앨범이 없습니다" : "첫 앨범을 추가해 보세요",
                   db.albums.length ? "검색어나 필터를 바꿔 보세요." : "앨범명이나 아티스트로 검색하면 커버와 수록곡까지 같이 들어옵니다.")}`;
   $$("#albFilter button").forEach(b => {
@@ -2402,13 +2409,13 @@ function emptyHTML(h, p) {
 }
 
 /* ---------- 곡 ---------- */
-function tracksVisible() {
+function tracksVisible(rest) {
   const q = ui.q.trim().toLowerCase();
+  if (rest && !q) return [];
   let list = db.tracks.filter(t => {
-    if (ui.trkFilter === "rated" && !isNum(t.rating)) return false;
-    if (ui.trkFilter === "unrated" && isNum(t.rating)) return false;
-    if (!inPeriod(t, false)) return false;
-    if (ui.flagFilter && !hasFlag(t, ui.flagFilter)) return false;
+    const fit = !(ui.trkFilter === "rated" && !isNum(t.rating)) && !(ui.trkFilter === "unrated" && isNum(t.rating))
+      && inPeriod(t, false) && !(ui.flagFilter && !hasFlag(t, ui.flagFilter));
+    if (fit === !!rest) return false;
     if (!q) return true;
     const alb = t.albumId ? album(t.albumId) : null;
     return hit(t.title, q) || koHit(t, q) || koHit(album(t.albumId) || {}, q) || hit(artistHay(t.artist), q)
@@ -2427,7 +2434,7 @@ function tracksVisible() {
   return list;
 }
 function renderTracks() {
-  const list = tracksVisible();
+  const list = tracksVisible(), rest = tracksVisible(true);
   const rated = db.tracks.filter(t => isNum(t.rating)).length;
   el.wrap.innerHTML = `
     <div class="toolbar">
@@ -2447,11 +2454,11 @@ function renderTracks() {
       <button class="btn" id="pickRandom">아무 곡이나</button>
       <span class="count">${list.length}곡 · 평가 ${rated}곡${periodNote()}</span>
     </div>
-    ${list.length ? `
+    ${list.length || rest.length ? `
     <div class="thead">
       <span class="h-idx"></span><span>곡</span><span class="h-sub">앨범</span><span class="h-dur" style="text-align:right">길이</span><span style="text-align:center">점수</span>
     </div>
-    <div id="tlist">${list.slice(0, 600).map((t, i) => trackRowHTML(t, i)).join("")}</div>
+    <div id="tlist">${list.slice(0, 600).map((t, i) => trackRowHTML(t, i)).join("")}${rest.length ? restHead(rest.length, "곡") + rest.slice(0, 300).map((t, i) => trackRowHTML(t, i)).join("") : ""}</div>
     ${list.length > 600 ? `<p class="hint" style="text-align:center;padding:18px">앞 600곡만 보여줍니다. 검색이나 필터로 좁혀 보세요.</p>` : ""}`
     : emptyHTML(db.tracks.length ? "조건에 맞는 곡이 없습니다" : "아직 곡이 없습니다",
                 db.tracks.length ? "필터를 바꿔 보세요." : "앨범을 추가하면 수록곡이 함께 들어옵니다.")}`;
@@ -4949,17 +4956,48 @@ async function koFetch(appleId) {
   if (!r.ok) throw new Error(`조회 실패 (${r.status})`);
   return r.json();
 }
+/* 같은 앨범이 스토어마다 다른 번호로 올라오기도 한다. 다른 나라 번호로 조회하면 "초월"이 "Chowall"로 나오므로,
+   아티스트의 한국 스토어 앨범에서 제목과 발매일이 같은 것을 찾는다. rows는 [앨범, 아티스트 번호들]. 이미 한국 번호면 곡 수가 모자랄 때만 넣는다. */
+async function koEditions(rows) {
+  const ids = [...new Set(rows.flatMap(x => x[1]))].filter(Boolean), list = [], out = new Map();
+  for (let i = 0; i < ids.length; i += 20)
+    list.push(...((await apiGet(`https://itunes.apple.com/lookup?id=${ids.slice(i, i + 20).join(",")}&entity=album&limit=200&country=KR`)).results || []).filter(isAlbumRow));
+  // 괄호 속 설명과 띄어쓰기는 스토어마다 다르다: "Jewelry (Prod. imase)" / "Jewelry"
+  const letters = (v) => v.toLowerCase().normalize("NFKC").replace(/[^\p{L}\p{N}]/gu, "");
+  const name = (v) => { const t = String(v || "").replace(TIDY_TAIL, ""); return letters(t.replace(/\([^)]*\)/g, "")) || letters(t) || t.trim(); };
+  const day = (v) => Date.parse(String(v || "").slice(0, 10));
+  const own = new Map(list.map(x => [String(x.collectionId), x.trackCount]));
+  for (const [a] of rows) {
+    const n = albumTracks(a.id).length, id = String(a.appleId);
+    // 한국 번호라도 저장된 곡이 빠져 있으면 순서로 짝짓지 못했을 수 있어 다시 본다
+    if (own.has(id)) { if (own.get(id) > n) out.set(a.id, a.appleId); continue; }
+    const same = list.filter(x => name(x.collectionName) === name(a.title) && Math.abs(day(x.releaseDate) - day(a.date)) <= 3 * 864e5);
+    const hitK = same.find(x => x.trackCount === n) || same[0];
+    if (hitK) out.set(a.id, hitK.collectionId);
+  }
+  return out;
+}
+/* 저장된 아티스트 번호로 그 앨범에 참여한 사람들의 번호를 찾는다. */
+function artistIdsOf(a) {
+  const ks = [a.artist, ...splitName(a.artist)].map(n => primaryKey(akey(n)));
+  return Object.entries(db.settings.appleArtist).filter(([, k]) => ks.includes(primaryKey(k))).map(([id]) => id);
+}
 /* 받은 제목을 앨범·곡에 짝짓는다. 곡 수나 재생 시간이 다르면 잘못 붙을 수 있으니 건너뛴다. */
 function koPlan(a, d) {
   const ts = albumTracks(a.id), rows = d.tracks || [];
   const byId = new Map(rows.filter(x => x.id).map(x => [String(x.id), x]));
   const tracks = [], nums = [];
+  // 저장된 곡이 몇 곡 빠져 있으면 재생 시간이 차례로 맞는지 본다. 하나라도 안 맞으면 쓰지 않는다
+  let at = 0;
+  const seq = ts.map(t => { while (at < rows.length && !(rows[at].ms && t.ms && Math.abs(rows[at].ms - t.ms) <= 1500)) at++; return rows[at++]; });
+  const inOrder = rows.length > ts.length && ts.length > 3 && seq.every(Boolean) ? seq : null;
   ts.forEach((t, i) => {
     let x = t.appleId ? byId.get(String(t.appleId)) : null;
     if (!x && rows.length === ts.length) {
       x = rows[i];
       if (x.ms && t.ms && Math.abs(x.ms - t.ms) > 3000) x = null;
     }
+    if (!x && inOrder) x = inOrder[i];
     if (x && x.id && !t.appleId) nums.push([t.id, +x.id]);
     const ko = x && koNew(x.title, t);
     if (ko) tracks.push({ id: t.id, en: t.title, ko });
@@ -5045,7 +5083,11 @@ async function autoKo(id) {
   const a = album(id);
   if (!a || !a.appleId || !db.settings.worker) return;
   try {
-    const d = await koFetch(a.appleId);
+    let d = await koFetch(a.appleId);
+    try {
+      const kr = (await koEditions([[a, d ? d.artists.map(x => x.id) : artistIdsOf(a)]])).get(id), k = kr && await koFetch(kr);
+      if (k) d = { ...k, tracks: k.tracks.map(x => ({ ...x, id: null })) };
+    } catch (e) { /* 저장된 번호의 제목이라도 쓴다 */ }
     if (!d || !album(id)) return;
     const names = await artistNames([koPlan(album(id), d)]);
     if (!album(id)) return;
@@ -5069,11 +5111,12 @@ function openKoFill() {
   };
   const withId = db.albums.filter(a => a.appleId);
   const todo = [...withId.filter(a => !a.koDone), ...withId.filter(a => a.koDone)].filter(a => nameless(a) || !a.koDone).map(a => a.id);
-  let stop = false, plans = [], names = [], miss = [], bad = [];
+  const check = !db.settings.krChecked, count = check ? withId.length : todo.length; // 한국 스토어 번호는 처음 한 번만 모두 확인한다
+  let stop = false, plans = [], checked = false, names = [], miss = [], bad = [];
   el.dlgTitle.textContent = "국문 제목 · 이름 일괄 채우기";
   el.dlgBody.innerHTML = `
     <label class="field"><span>Worker 주소</span><input id="koUrl" value="${esc(db.settings.worker || "")}" placeholder="https://music-library-hub.….workers.dev" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
-    <div class="rate-actions"><button class="btn primary" id="koGo" ${todo.length ? "" : "disabled"}>조회</button><span class="hint" id="koSt">${todo.length ? `앨범 ${todo.length}장` : "모든 앨범을 조회했습니다"}</span></div>
+    <div class="rate-actions"><button class="btn primary" id="koGo" ${count ? "" : "disabled"}>조회</button><span class="hint" id="koSt">${count ? `앨범 ${count}장` : "모든 앨범을 조회했습니다"}</span></div>
     <div id="koOut"></div>`;
   openDlg();
   const go = $("#koGo"), st = $("#koSt"), out = $("#koOut");
@@ -5086,27 +5129,41 @@ function openKoFill() {
     if (db.settings.worker !== u.origin) { db.settings.worker = u.origin; save(); }
     plans = []; miss = []; bad = []; stop = false; out.innerHTML = "";
     go.dataset.run = "1"; go.textContent = "중지";
-    let n = 0, next = 0, err = "";
+    checked = false;
+    let n = 0, next = 0, err = "", queue = todo.map(id => [id]);
     const work = async () => {
-      while (next < todo.length && !stop && live()) {
-        const id = todo[next++], a = album(id);
+      while (next < queue.length && !stop && live()) {
+        const [id, kr] = queue[next++], a = album(id);
         if (a) try {
-          const d = await koFetch(a.appleId);
-          if (d) plans.push(koPlan(a, d)); else miss.push(a);
+          const d = await koFetch(kr || a.appleId);
+          if (kr && d) {
+            const p = koPlan(a, d), old = plans.find(x => x.id === id);
+            plans = [...plans.filter(x => x !== old), { ...p, nums: old ? old.nums : [] }];
+            miss = miss.filter(x => x !== a);
+          } else if (d) plans.push(koPlan(a, d)); else if (!kr) miss.push(a);
         } catch (e) {
           bad.push(a); err = e.message;
           if (bad.length >= 5 && !plans.length) stop = true;
         }
         n++;
-        if (live()) st.innerHTML = `<span class="spin"></span> ${n} / ${todo.length}`;
+        if (live()) st.innerHTML = `<span class="spin"></span> ${n} / ${queue.length}`;
       }
     };
     await Promise.all([work(), work(), work()]);
+    if (!stop && live()) try {
+      const got = new Map(plans.map(p => [p.id, p.artists.map(x => x.id)]));
+      const rows = (check ? withId.map(a => a.id) : todo).map(album).filter(Boolean).map(a => [a, [...(got.get(a.id) || []), ...artistIdsOf(a)]]);
+      const kr = await koEditions(rows), before = bad.length;
+      queue = [...kr]; n = next = 0;
+      await Promise.all([work(), work(), work()]);
+      checked = !stop && bad.length === before;
+    } catch (e) { bad.push(null); err = "한국 스토어 조회 실패"; }
     if (live() && plans.length) names = await artistNames(plans);
     if (!live()) return;
     delete go.dataset.run; go.disabled = false; go.textContent = "다시 조회";
     st.textContent = [`${plans.length}장 조회`, miss.length ? `애플 뮤직에 없음 ${miss.length}` : "", bad.length ? `실패 ${bad.length}` : ""].filter(Boolean).join(" · ") + (err && !plans.length ? ` · ${err}` : "");
     if (plans.length) review();
+    else if (checked && check) { db.settings.krChecked = true; save(); }
   };
   function review() {
     const list = plans.filter(p => p.ko || p.tracks.length), nT = list.reduce((s, p) => s + p.tracks.length, 0), nA = list.filter(p => p.ko).length, nN = plans.reduce((s, p) => s + p.nums.length, 0);
@@ -5124,6 +5181,7 @@ function openKoFill() {
       plans.forEach(koApply);
       const off = new Set($$(".kon input", out).filter(c => !c.checked).map(c => c.dataset.k));
       $$(".koc:not(.kon) input", out).forEach(c => { if (c.checked) { const m = ms[+c.dataset.i]; joinArtists(m.from, m.into, m.intoName); } });
+      if (checked) db.settings.krChecked = true;
       putNames(names.map(n => off.has(n.key) ? { ...n, ko: "" } : n));
       save(true); render(); if (ui.sheet) renderSheet();
       closeDlg();
