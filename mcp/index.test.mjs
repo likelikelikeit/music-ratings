@@ -173,3 +173,13 @@ test('국문 제목으로도 검색하고 역조회한다', async t => {
   assert.equal((await get('/api/apple?' + new URLSearchParams({kind:'track', appleId:'5', title:'자처', artist:'한로로'}))).item.id, 't1');
   assert.equal('titleKo' in (await get('/api/records/track?id=t2')).item, false);
 });
+
+test('찾는 말이 없으면 최근에 평가한 것부터 준다', async t => {
+  t.mock.method(globalThis, 'fetch', async () => Response.json({albums:[], tracks:[
+    {id:'old', title:'가', artist:'A', rating:9, ratedAt:1000}, {id:'none', title:'나', artist:'A', rating:null, added:9000},
+    {id:'new', title:'다', artist:'A', rating:5, ratedAt:5000}]}));
+  const env = {MCP_KEY:'k', GITHUB_TOKEN:'g', DATA_REPO:'test/recent'};
+  const ids = async q => (await (await worker.fetch(new Request('https://music.example/api/records?kind=track' + q, {headers:{authorization:'Bearer k'}}), env)).json()).items.map(x => x.id);
+  assert.deepEqual(await ids(''), ['new', 'old', 'none']);
+  assert.deepEqual(await ids('&limit=1'), ['new']);
+});

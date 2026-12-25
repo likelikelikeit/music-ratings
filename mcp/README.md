@@ -4,7 +4,7 @@
 
 Cloudflare Worker 설정 키는 `MCP_KEY`, `GITHUB_TOKEN`이다. 선택 설정은 `DATA_REPO`, `DATA_PATH`, `DATA_BRANCH`다. GitHub 토큰에는 음악 데이터 파일 읽기 권한을 사용한다. 허브 서버는 이 Worker 주소를 `pages.musicRatings.apiBase`에 설정한다.
 
-- `GET /api/records?kind=&q=&artist=`로 목록 또는 같은 아티스트의 앨범·곡을 조회한다.
+- `GET /api/records?kind=&q=&artist=`로 목록 또는 같은 아티스트의 앨범·곡을 조회한다. `q`와 `artist`가 없으면 최근에 평가한 것부터 준다.
 - `GET /api/records/album|track|artist?id=`로 단건을 조회한다. 항목이 없으면 `404`와 `item_not_found` 코드를 반환한다.
 - `GET /api/apple?kind=&appleId=&title=&artist=`는 Apple Music ID로 역조회한다. 과거에 ID가 저장되지 않은 곡은 제목·아티스트가 한 건일 때 연결한다.
 - `GET /ko?id=<앨범 번호>`는 애플 뮤직 한국어 페이지에서 국문 앨범명·곡명과 아티스트 번호만 읽어 준다. 한국 스토어에 없는 번호는 미국 스토어에서 찾는다. 음악 기록 사이트에서만 부를 수 있고(Origin 확인) 키가 필요 없다. 비공개 데이터는 읽지 않는다.
