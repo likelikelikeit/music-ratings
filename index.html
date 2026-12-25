@@ -6330,7 +6330,10 @@ const Pl = (() => {
   const lt = (v) => String(v || "").normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "") || String(v || "").trim();
   const bare = (v) => lt(String(v || "").replace(TIDY_TAIL, "").replace(/\([^)]*\)|\[[^\]]*\]/g, "")) || lt(v);
   /* 리믹스, 라이브, 다른 언어판은 다른 곡이다 */
-  const verOf = (v) => lt((String(v || "").match(/\([^)]*\)|\[[^\]]*\]| - .*$/g) || []).filter(x => /\b(ver|version|remix|mix|inst|instrumental|live|edit|demo|acoustic|sped|slowed)\b|버전|라이브|리믹스|반주/i.test(x)).join("")).replace(/version/g, "ver");
+  const verOf = (v) => lt((String(v || "").match(/\([^)]*\)|\[[^\]]*\]| - .*$|-[^-]+-\s*$/g) || []).filter(x => /\b(ver|version|remix|mix|inst|instrumental|live|edit|demo|acoustic|sped|slowed)\b|버전|라이브|리믹스|반주/i.test(x)).join("")).replace(/version/g, "ver");
+  const songT = (v) => lt(v).replace(/version/g, "ver");
+  const verFits = (a, b, album) => { const x = verOf(a), y = verOf(b); return x === y || (album && !!x && !!y); };
+  const latin = (v) => !/[^\u0000-\u024f\u2000-\u206f]/.test(v);
   const albT = (v) => lt(String(v || "").replace(TIDY_TAIL, ""));
   const push = (m, k, v) => { if (!k) return; const l = m.get(k); if (!l) m.set(k, [v]); else if (!l.includes(v)) l.push(v); };
   let nick = new Map(), whoMem = new Map();
@@ -6347,27 +6350,29 @@ const Pl = (() => {
     for (const m of [db.settings.artistKo, db.settings.artistEn, db.settings.artistName]) for (const [k, n] of Object.entries(m)) if (n) nick.set(lt(n), primaryKey(k));
     const byT = new Map(), byB = new Map(), byA = new Map(), inA = new Map(), A = new Map(db.albums.map(a => [a.id, a]));
     for (const a of db.albums) for (const n of [a.title, a.titleKo]) if (n) { push(byA, albT(n), a); push(byA, bare(n), a); }
-    for (const t of db.tracks) { for (const n of [t.title, t.titleKo]) if (n) { push(byT, lt(n), t); push(byB, bare(n), t); } if (t.albumId) push(inA, t.albumId, t); }
+    for (const t of db.tracks) { for (const n of [t.title, t.titleKo]) if (n) { push(byT, songT(n), t); push(byB, bare(n), t); } if (t.albumId) push(inA, t.albumId, t); }
     const gap = (r, t) => r[3] && t.ms ? Math.abs(r[3] - t.ms / 1000) : 2;
     const near = (r, a, d) => { const l = (inA.get(a.id) || []).map(t => [gap(r, t), t]).filter(x => x[1].ms && x[0] <= d).sort((x, y) => x[0] - y[0]); return l.length && (l.length === 1 || l[1][0] - l[0][0] > .7) ? l[0][1] : null; };
     const find = (r, key) => {
       const own = A.get(pl.link[key]), an = albT(r[2]), ab = bare(r[2]);
       let best = null, top = 0;
-      for (const [l, bonus] of [[byT.get(lt(r[0])), 1], [byB.get(bare(r[0])), 0]]) for (const t of l || []) {
-        const a = A.get(t.albumId), g = gap(r, t), al = a && (a === own || [a.title, a.titleKo].some(n => n && (albT(n) === an || bare(n) === ab)));
-        if (g > (al ? 12 : 6) || (!al && verOf(r[0]) !== verOf(t.title)) || !(same(r[1], t.artist) || al)) continue;
+      for (const [l, bonus] of [[byT.get(songT(r[0])), 1], [byB.get(bare(r[0])), 0]]) for (const t of l || []) {
+        const a = A.get(t.albumId), g = gap(r, t), al = a && (a === own || [a.title, a.titleKo].some(n => n && (albT(n) === an || (bare(n) === ab && verOf(n) === verOf(r[2])))));
+        if (g > (al ? 12 : 6) || ![t.title, t.titleKo].some(n => n && verFits(r[0], n, al)) || !(same(r[1], t.artist) || (al && bonus && g <= 1.5))) continue;
         const s = 10 + bonus + (al ? 4 : 0) - g / 3 + (isNum(t.rating) ? .5 : 0);
         if (s > top) { top = s; best = t; }
       }
       if (best) return best;
       if (own) return near(r, own, 3);
-      for (const a of new Set([...(byA.get(an) || []), ...(byA.get(ab) || [])])) if (same(r[1], a.artist)) { const t = near(r, a, 1.6); if (t) return t; }
+      for (const a of new Set([...(byA.get(an) || []), ...(byA.get(ab) || [])])) if (same(r[1], a.artist)) { const t = near(r, a, 1.6); if (t && verFits(r[0], t.title) && latin(r[0]) !== latin(t.title)) return t; }   // 제목이 한쪽만 영문일 때
       return null;
     };
     const hide = new Set(pl.hide);
     R = pl.rows.map((r, n) => { const k = keyOf(r), t = find(r, k); return { r, n, k, t, id: t ? (t.albumId ? "a:" + t.albumId : "t:" + t.id) : "m:" + k }; }).filter(x => x.t || !hide.has(x.k));
-    const by = { added: (a, b) => b.r[4] - a.r[4] || b.n - a.n, plays: (a, b) => b.r[5] - a.r[5] || b.r[4] - a.r[4], old: (a, b) => a.r[4] - b.r[4] || a.n - b.n }[sort] || (() => 0);
-    R.sort(by); G = new Map();
+    // 음악 앱이 추가한 날짜를 거의 주지 않으면 플레이리스트에 담긴 순서를 따른다
+    const order = sort !== "plays" && pl.rows.filter(r => r[4]).length < pl.rows.length * .9;
+    const by = order ? { added: (a, b) => b.n - a.n, old: (a, b) => a.n - b.n }[sort] : { added: (a, b) => b.r[4] - a.r[4] || b.n - a.n, plays: (a, b) => b.r[5] - a.r[5] || b.r[4] - a.r[4], old: (a, b) => a.r[4] - b.r[4] || a.n - b.n }[sort];
+    R.sort(by || (() => 0)); G = new Map();
     R.forEach((x, i) => { x.i = i; let g = G.get(x.id); if (!g) G.set(x.id, g = { id: x.id, k: x.k, rows: [], a: x.t ? A.get(x.t.albumId) || null : null }); g.rows.push(x); x.g = g; });
   }
   const st = (x) => x.t ? isNum(x.t.rating) ? "r" : "u" : "m";
