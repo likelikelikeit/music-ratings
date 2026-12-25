@@ -104,7 +104,9 @@ export function prepare(data) {
     }
     return {id:item.id, kind, title:clip(item.title), ...(item.titleKo ? {titleKo:clip(item.titleKo)} : {}), artist, artistKey:artistKeys[0] || '', artistKeys, rating:score(item),
       year:item.year || album?.year, genre:item.genre || album?.genre, review:clip(item.review || item.note),
-      cover, appleId:cleanId(item.appleId), updatedAt:updated(item)};
+      cover, appleId:cleanId(item.appleId), updatedAt:updated(item),
+      // 곡에는 애플 번호가 거의 없다. 앨범 번호와 순서로 허브가 곡을 찾는다.
+      ...(kind === 'track' && album?.appleId ? {albumAppleId:album.appleId, disc:item.disc || 1, no:item.no ?? null} : {})};
   }
   for (const item of array(data.albums)) if (item?.id && item.title) {
     const album = record(item, 'album');

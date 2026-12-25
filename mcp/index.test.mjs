@@ -183,3 +183,13 @@ test('찾는 말이 없으면 최근에 평가한 것부터 준다', async t => 
   assert.deepEqual(await ids(''), ['new', 'old', 'none']);
   assert.deepEqual(await ids('&limit=1'), ['new']);
 });
+
+test('곡에는 앨범의 애플 번호와 순서를 함께 준다', async t => {
+  t.mock.method(globalThis, 'fetch', async () => Response.json({albums:[{id:'a', title:'앨범', artist:'서윤', appleId:'31'}],
+    tracks:[{id:'one', albumId:'a', title:'가', no:3, disc:2, rating:7}, {id:'alone', title:'나', rating:6}]}));
+  const env = {MCP_KEY:'k', GITHUB_TOKEN:'g', DATA_REPO:'test/album-number'};
+  const get = async id => (await (await worker.fetch(new Request('https://music.example/api/records/track?id=' + id, {headers:{authorization:'Bearer k'}}), env)).json()).item;
+  const one = await get('one');
+  assert.deepEqual([one.albumAppleId, one.disc, one.no], ['31', 2, 3]);
+  assert.equal('albumAppleId' in await get('alone'), false);
+});
