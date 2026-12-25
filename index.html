@@ -1190,6 +1190,7 @@ async function loadAll() {
 /* ---------- 저장 ---------- */
 function save(immediate) {
   db.updatedAt = now();
+  sealUndo();
   saveSeq++;
   dropArtIdx();
   dirty = true;
@@ -1233,12 +1234,12 @@ async function push(force) {
       const res = await ghFetch();
       if (res && !res.missing) {
         const foreign = foreignChange(res);
-        gh.sha = res.sha;
         const w = shrinkWarn(res.data);
         const remoteNewer = (res.data.updatedAt || 0) > (db.updatedAt || 0);
         if (w || remoteNewer || foreign) {
           syncing = false;
           // 가려진 창에서는 확인 창이 뜨지 않고 취소로 끝나므로, 다시 열었을 때 묻는다.
+          // 묻기 전에는 저장소 sha를 받아 적지 않는다. 적으면 다음에 이미 맞춘 것으로 보고 묻지 않는다.
           if (document.hidden) { setSave("확인 필요"); return; }
           const when = res.data.updatedAt
             ? new Date(res.data.updatedAt).toLocaleString("ko-KR", { month: "long", day: "numeric", hour: "2-digit", minute: "2-digit" })
@@ -1252,8 +1253,10 @@ async function push(force) {
               `고르지 않은 쪽의 최근 변경은 사라집니다. 이 기기 내용은 복구 지점에 남겨 둡니다.`;
           await maybeSnapshot(true);
           if (confirm(msg)) { adopt(res); return; }
+          gh.sha = res.sha;
           return push(true);
         }
+        gh.sha = res.sha;
       }
     }
     const sentAt = db.updatedAt;
@@ -1280,6 +1283,7 @@ function adopt(res) {
   clearTimeout(pushT);
   mark("저장소 내용 받기");
   db = normalize(res.data);
+  sealUndo();
   dropArtIdx();
   LS.set(KEY, JSON.stringify(db));
   gh.sha = res.sha; gh.lastSync = now(); gh.baseAt = res.data.updatedAt || 0; gh.pending = false; saveGH();
@@ -1365,6 +1369,7 @@ async function resolveConflict() {
   clearTimeout(pushT);
   mark("원격 내용 받기");
   db = normalize(res.data);
+  sealUndo();
   LS.set(KEY, JSON.stringify(db));
   gh.lastSync = now(); gh.baseAt = rAt; gh.pending = false; saveGH();
   ghDirty = false;
@@ -1392,20 +1397,87 @@ async function maybeSnapshot(force) {
   } catch (e) { /* 조용히 넘어간다 */ }
 }
 
-/* --- 되돌리기 --- */
+/* --- 되돌리기 ---
+   한 동작이 바꾼 부분만 기억했다가 그 부분만 돌려놓는다. 그 뒤에 매긴 점수나 다른 기기에서 받은 변경은 남는다.
+   mark()는 바꾸기 직전에 부르고, 바뀐 내용은 이어지는 save()에서 정해진다. group이 같으면 한 번에 되돌린다. */
 const undoStack = [];
-function mark(label) {
-  undoStack.push({ label, data: JSON.stringify(db) });
+let undoOpen = null;
+const sameVal = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
+const isMap = (x) => !!x && typeof x === "object" && !Array.isArray(x);
+const undoKey = (x) => isMap(x) ? (x.id ? (x.type || "") + ":" + x.id : x.path || (x.year ? x.year + "|" + x.phase : JSON.stringify(x))) : String(x);
+function keyed(list) {
+  const m = new Map(list.map(x => [undoKey(x), x]));
+  return m.size === list.length ? m : null;
+}
+function mark(label, group) {
+  sealUndo();
+  undoOpen = { label, group, data: JSON.stringify(db) };
+}
+function sealUndo() {
+  if (!undoOpen) return;
+  const { label, group, data } = undoOpen, b = JSON.parse(data), a = JSON.parse(JSON.stringify(db));
+  undoOpen = null;
+  delete b.updatedAt; delete a.updatedAt;
+  for (const k of new Set([...Object.keys(b), ...Object.keys(a)])) {
+    if (sameVal(b[k], a[k])) { delete b[k]; delete a[k]; continue; }
+    const B = Array.isArray(b[k]) && keyed(b[k]), A = Array.isArray(a[k]) && keyed(a[k]);
+    if (!A || !B) continue;
+    b[k] = b[k].filter(x => !sameVal(x, A.get(undoKey(x))));
+    a[k] = a[k].filter(x => !sameVal(x, B.get(undoKey(x))));
+  }
+  if (!Object.keys(b).length && !Object.keys(a).length) return;
+  const last = undoStack[undoStack.length - 1];
+  if (group && last && last.group === group) { last.steps.push({ b, a }); return; }
+  undoStack.push({ label, group, steps: [{ b, a }] });
   if (undoStack.length > 25) undoStack.shift();
 }
+/* b에서 a로 바뀐 것을 지금 값 c에서 되돌린다. 그 뒤에 또 바뀐 값은 건드리지 않는다. */
+function revert(b, a, c) {
+  if (sameVal(b, a)) return c;
+  if (sameVal(a, c)) return b;
+  if (isMap(b) && isMap(a) && isMap(c)) {
+    const out = { ...c };
+    for (const k of new Set([...Object.keys(b), ...Object.keys(a)])) {
+      const v = revert(b[k], a[k], c[k]);
+      if (v === undefined) delete out[k]; else out[k] = v;
+    }
+    return out;
+  }
+  if (![b, a, c].every(Array.isArray)) return c;
+  const B = keyed(b), A = keyed(a), C = keyed(c);
+  if (!B || !A || !C) return c;
+  const both = (list) => list.map(undoKey).filter(k => A.has(k) && B.has(k) && C.has(k));
+  const order = both(b), moved = !sameVal(order, both(a)) && sameVal(both(c), both(a));
+  let out = c.filter(x => B.has(undoKey(x)) || !A.has(undoKey(x)));
+  if (moved) { let i = 0; out = out.map(x => A.has(undoKey(x)) ? C.get(order[i++]) : x); }
+  out = out.map(x => { const k = undoKey(x); return A.has(k) ? revert(B.get(k), A.get(k), x) : x; });
+  b.forEach((x, i) => { const k = undoKey(x); if (!A.has(k) && !C.has(k)) out.splice(Math.min(i, out.length), 0, x); });
+  return out;
+}
 function undo() {
+  sealUndo();
   const u = undoStack.pop();
   if (!u) return toast("되돌릴 작업이 없습니다");
-  db = normalize(JSON.parse(u.data));
+  let next = JSON.parse(JSON.stringify(db));
+  for (const { b, a } of u.steps.reverse()) next = revert({ ...next, ...b }, { ...next, ...a }, next);
+  db = normalize(next);
   save(); render();
   if (ui.sheet) renderSheet();
   toast("되돌렸습니다 · " + u.label);
 }
+/* 같은 브라우저의 다른 탭이 저장하면 그 내용으로 맞춘다. 그대로 두면 이 탭의 옛 사본이 저장할 때 덮어쓴다. */
+function takeTab() {
+  let next;
+  try { next = normalize(JSON.parse(LS.get(KEY))); } catch (e) { return; }
+  if (sameVal(next, db)) return;
+  sealUndo();
+  db = next; saveSeq++;
+  setSave(statusText());
+  applyTheme(); render();
+  if (ui.sheet) renderSheet();
+}
+addEventListener("storage", (e) => { if (e.key === GH_KEY) loadGH(); else if (e.key === KEY && e.newValue) takeTab(); });
+addEventListener("pageshow", (e) => { if (e.persisted) { loadGH(); takeTab(); } });
 
 /* ==================== 정규화 · 마이그레이션 ==================== */
 /* 국문 제목. koDone은 애플에서 이미 조회한 앨범이라는 표시다. */
@@ -1449,7 +1521,7 @@ function normalize(d) {
       rating: isNum(a.rating) ? clamp(r1(a.rating)) : null,
       review: a.review || "", added: a.added || now(),
       ...(Array.isArray(a.hubRefs) ? { hubRefs: a.hubRefs } : {}),
-      ratedAt: a.ratedAt || (isNum(a.rating) ? (a.added || now()) : null)
+      ratedAt: isNum(a.rating) ? (a.ratedAt || a.added || now()) : null
     });
     // v1: 곡이 앨범 안에 중첩돼 있던 구조를 펼친다.
     for (const [i, t] of (a.tracks || []).entries()) {
@@ -1488,15 +1560,15 @@ function mkTrack(t, albumId, fallbackArtist, i) {
   const artist = t.artist || fallbackArtist || "";
   return {
     id: t.id || uid("t"), albumId: albumId || null,
-    no: t.no || t.trackNo || i + 1, disc: t.disc || 1,
+    no: +t.no || +t.trackNo || i + 1, disc: +t.disc || 1,
     title: t.title || "제목 없음", ...koFields(t), artist, artistKey: akey(artist),
-    album: t.album || "", ms: t.ms || 0,
+    album: t.album || "", ms: +t.ms || 0,
     ...(t.appleId ? {appleId:t.appleId} : {}),
     ...(Array.isArray(t.hubRefs) ? {hubRefs:t.hubRefs} : {}),
     rating: isNum(t.rating) ? clamp(r1(t.rating)) : null,
     flags: Array.isArray(t.flags) ? t.flags.slice() : [],
     review: t.review || t.note || "", added: t.added || now(),
-    ratedAt: t.ratedAt || (isNum(t.rating) ? (t.added || now()) : null)
+    ratedAt: isNum(t.rating) ? (t.ratedAt || t.added || now()) : null
   };
 }
 
@@ -2341,7 +2413,7 @@ function tracksVisible() {
     if (s === "rating") return (isNum(b.rating) ? b.rating : -1) - (isNum(a.rating) ? a.rating : -1) || nameT(a).localeCompare(nameT(b), "ko");
     if (s === "title") return nameT(a).localeCompare(nameT(b), "ko");
     if (s === "artist") return nameR(a).localeCompare(nameR(b), "ko") || nameT(a).localeCompare(nameT(b), "ko");
-    if (s === "album") return albumTitleOf(a).localeCompare(albumTitleOf(b), "ko") || (a.disc - b.disc) || (a.no - b.no);
+    if (s === "album") return nameAT(a).localeCompare(nameAT(b), "ko") || (a.disc - b.disc) || (a.no - b.no);
     if (s === "recent") return (b.ratedAt || b.added || 0) - (a.ratedAt || a.added || 0);
     return (b.added || 0) - (a.added || 0);
   });
@@ -2412,7 +2484,7 @@ function trackRowHTML(t, i) {
     <span class="main">
       ${cov ? `<img class="mini" src="${esc(cov)}" alt="" loading="lazy">` : `<span class="mini" style="background:${fauxCover(alb, t.artist)}"></span>`}
       <span style="min-width:0">
-        <span class="tt" style="display:block">${esc(nameT(t))}${flagTags(t)}</span>
+        <span class="tt" role="button" tabindex="0" style="display:block">${esc(nameT(t))}${flagTags(t)}</span>
         <span class="sub2">${esc(nameR(t))}${alb ? " · " + esc(alb) : ""}</span>
       </span>
     </span>
@@ -2423,7 +2495,7 @@ function trackRowHTML(t, i) {
 }
 function rateTrack(t, v) {
   t.rating = v;
-  if (isNum(v)) t.ratedAt = now();
+  t.ratedAt = isNum(v) ? now() : null;
   save();
 }
 
@@ -2745,7 +2817,7 @@ function winTone(a) {
 function rowHTML(t, cur) {
   return `<div class="trow${t.id === cur ? " cur" : ""}" data-id="${esc(t.id)}" style="--p:${(t.rating || 0) * 10}%">
     <span class="no">${t.no}</span>
-    <span class="tt">${esc(nameT(t))}${isTitleTrack(t) ? ` <span class="ttag">타이틀</span>` : ""}${flagTags(t)}</span>
+    <span class="tt" role="button" tabindex="0">${esc(nameT(t))}${isTitleTrack(t) ? ` <span class="ttag">타이틀</span>` : ""}${flagTags(t)}</span>
     <span class="dur">${dur(t.ms)}</span>
     ${scoreHTML(t.rating)}
   </div>`;
@@ -2827,7 +2899,7 @@ function renderRecSheet() {
     $("[data-do=clear]", el.win).hidden = !isNum(v);
     if (!isA) { const r = $("#tracks .trow.cur"); if (r) { paintScore($(".score", r), v); r.style.setProperty("--p", (v || 0) * 10 + "%"); } }
   };
-  const set = (v) => { if (isA) { x.rating = v; if (isNum(v)) x.ratedAt = now(); save(); } else rateTrack(x, v); show(v); };
+  const set = (v) => { rateTrack(x, v); show(v); };
   show(x.rating);
   bindScore(bigv, () => x.rating, set, { tap: () => inlineNumber(bigv, () => x.rating, set) });
   if ($("#useAvg")) $("#useAvg").onclick = () => set(trackAvg(x.id));
@@ -2907,6 +2979,8 @@ async function fetchDate(a) {
   toast("발매일을 가져오는 중…");
   const m = await fetchAlbumMeta(a.appleId, db.settings.country);
   if (!m || !m.date) return toast("발매일을 찾지 못했습니다");
+  a = album(a.id);
+  if (!a) return;
   a.date = m.date; if (!a.year) a.year = m.year; save();
   if (ui.sheet && ui.sheet.kind === "album" && ui.sheet.id === a.id) renderSheet();
   toast("발매일을 채웠습니다");
@@ -2945,6 +3019,7 @@ function syncAvgBtn(a) {
   if (btn && av !== null) btn.textContent = `곡 평균 ${fmt(av)} 적용`;
 }
 async function refetchTracks(a) {
+  const aid = a.id;
   const hint = $("#tHint");
   if (hint) hint.innerHTML = `<span class="spin"></span> 가져오는 중…`;
   try {
@@ -2957,7 +3032,8 @@ async function refetchTracks(a) {
     }
     const ts = await fetchTracks(id, db.settings.country, { title: a.title, artist: a.artist });
     if (!ts.length) { if (hint) hint.textContent = "수록곡 정보가 없습니다"; return; }
-    mergeTracks(a, ts);
+    if (!album(aid)) return;
+    mergeTracks(album(aid), ts);
     toast(`수록곡 ${ts.length}곡을 불러왔습니다`);
   } catch (e) {
     const h = $("#tHint");
@@ -2973,7 +3049,8 @@ async function refetchTracks(a) {
       try {
         const ts = await claudeTracks(a.title, a.artist);
         if (!ts.length) { const h1 = $("#tHint"); if (h1) h1.textContent = "수록곡을 찾지 못했습니다"; return; }
-        mergeTracks(a, ts);
+        if (!album(aid)) return;
+        mergeTracks(album(aid), ts);
         toast(`수록곡 ${ts.length}곡을 불러왔습니다`);
       } catch (err) {
         const h1 = $("#tHint");
@@ -2982,30 +3059,28 @@ async function refetchTracks(a) {
     };
   }
 }
-/* 이미 매긴 점수와 메모는 곡 제목으로 맞춰서 그대로 살린다. */
+/* 이미 매긴 점수와 메모를 그대로 살린다. 애플 번호, 제목, 같은 자리의 비슷한 길이 순으로 짝짓고,
+   짝이 없어도 기록이 있거나 시상 후보인 곡은 남긴다. */
 function mergeTracks(a, ts) {
   mark("수록곡 갱신");
-  const keep = new Map();
-  for (const t of albumTracks(a.id)) {
-    const k = akey(t.title);
-    if (!keep.has(k)) keep.set(k, []);
-    keep.get(k).push(t);
-  }
+  const left = albumTracks(a.id), pair = new Map();
+  const match = (test) => ts.forEach((t, i) => {
+    if (pair.has(i)) return;
+    const k = left.findIndex(p => test(p, t, i));
+    if (k >= 0) pair.set(i, left.splice(k, 1)[0]);
+  });
+  match((p, t) => p.appleId && String(p.appleId) === String(t.appleId));
+  match((p, t) => akey(p.title) === akey(t.title));
+  match((p, t, i) => p.ms && t.ms && p.no === (t.no || i + 1) && p.disc === (t.disc || 1) && Math.abs(p.ms - t.ms) <= 3000);
+  const inAward = (id) => db.awards.some(w => w.cats.some(c => [...c.nominees, c.winner].some(n => n && n.type === "track" && n.id === id)));
+  const kept = left.filter(p => isNum(p.rating) || p.review || p.flags.length || (p.hubRefs || []).length || a.titleTrackId === p.id || inAward(p.id));
   db.tracks = db.tracks.filter(t => t.albumId !== a.id);
-  for (const [i, t] of ts.entries()) {
-    const list = keep.get(akey(t.title));
-    const prev = list && list.length ? list.shift() : null;
-    const nt = mkTrack(t, a.id, a.artist, i);
-    if (prev) {
-      nt.id = prev.id; nt.rating = prev.rating; nt.review = prev.review;
-      nt.ratedAt = prev.ratedAt; nt.added = prev.added; nt.ms = nt.ms || prev.ms;
-      nt.appleId ||= prev.appleId;
-      if (prev.titleKo) nt.titleKo = prev.titleKo;
-      if (Array.isArray(prev.flags)) nt.flags = prev.flags.slice();
-      if (prev.hubRefs) nt.hubRefs = prev.hubRefs;
-    }
-    db.tracks.push(nt);
-  }
+  ts.forEach((t, i) => {
+    const prev = pair.get(i), nt = mkTrack(t, a.id, a.artist, i);
+    // 직접 고친 제목과 아티스트는 그대로 둔다
+    db.tracks.push(prev ? { ...nt, ...prev, no: nt.no, disc: nt.disc, ms: nt.ms || prev.ms, appleId: nt.appleId || prev.appleId } : nt);
+  });
+  db.tracks.push(...kept);
   save(); render(); renderSheet();
 }
 
@@ -3037,8 +3112,8 @@ function renderArtistSheet() {
         <div class="rangewrap"><div class="sld" id="rng"></div></div>
       </div>
       <div class="rate-actions">
-        <span class="hint">${isNum(a.own) ? "직접 매긴 점수입니다." : "아직 직접 매기지 않아 곡 평균을 보여줍니다."}</span>
-        ${isNum(a.own) ? `<button class="btn ghost" id="clearOwn">직접 점수 지우기</button>` : ""}
+        <span class="hint" id="ownHint"></span>
+        <button class="btn ghost" id="clearOwn">직접 점수 지우기</button>
       </div>
       <div class="statgrid" style="margin-top:16px">
         <div class="stat"><div class="k">곡 평균</div><div class="v" style="color:${hue(a.trkAvg)}">${isNum(a.trkAvg) ? fmt(a.trkAvg) : "–"}</div><div class="s">${a.nRated}곡 기준</div></div>
@@ -3062,7 +3137,7 @@ function renderArtistSheet() {
     ${rated.length ? `<div class="sec">
       <h3>이 아티스트 곡 순위</h3>
       <div class="ranklist">${rated.slice(0, 15).map((t, i) => `
-        <div class="rank" data-tid="${esc(t.id)}"><span class="i">${i + 1}</span>
+        <div class="rank" role="button" tabindex="0" data-tid="${esc(t.id)}"><span class="i">${i + 1}</span>
           <span class="n">${esc(nameT(t))} <small>${esc(nameAT(t))}</small></span>
           <span class="sc" style="color:${hue(t.rating)}">${fmt(t.rating)}</span></div>`).join("")}</div>
     </div>` : ""}
@@ -3077,18 +3152,22 @@ function renderArtistSheet() {
     </div>`;
 
   const bigv = $("#bigVal");
-  let cur = isNum(a.own) ? a.own : a.trkAvg;
-  const apply = (v) => {
-    setArtistMeta(a.key, a.name, { rating: v });
-    bigv.innerHTML = (isNum(v) ? fmt(v) : "–") + `<span class="of">/10</span>`;
-    bigv.style.color = hue(v);
-    slide(cur = v);
-    save();
+  const base = a.trkAvg ?? a.albAvg;
+  let cur;
+  /* 직접 매긴 점수가 없으면 평균을 보여 주고, 조절도 그 값에서 시작한다 */
+  const show = (own) => {
+    cur = own ?? base;
+    bigv.innerHTML = (isNum(cur) ? fmt(cur) : "–") + `<span class="of">/10</span>`;
+    bigv.style.color = hue(cur);
+    $("#ownHint").textContent = isNum(own) ? "직접 매긴 점수입니다." : "아직 직접 매기지 않아 곡 평균을 보여줍니다.";
+    $("#clearOwn").hidden = !isNum(own);
+    slide(cur);
   };
+  const apply = (v) => { setArtistMeta(a.key, a.name, { rating: v }); show(v); save(); };
   const slide = mountSlider($("#rng"), a.key, () => cur, apply);
-  slide(cur);
-  bindScore(bigv, () => { const x = artistByKey(a.key); return isNum(x.own) ? x.own : null; }, (v) => apply(v));
-  if ($("#clearOwn")) $("#clearOwn").onclick = () => { setArtistMeta(a.key, a.name, { rating: null }); save(); renderSheet(); };
+  show(a.own);
+  bindScore(bigv, () => cur, apply);
+  $("#clearOwn").onclick = () => apply(null);
   mountHubSheet("artist", a.key, $("#artNote"), () => db.artists.find(item => primaryKey(item.key) === a.key) || artistMetaForHub(a), a.name);
   $("#artNote").addEventListener("input", (e) => { setArtistMeta(a.key, a.name, { note: e.target.value }); save(); });
   if ($("#alGo")) $("#alGo").onclick = () => {
@@ -3430,7 +3509,7 @@ function renderStats() {
         <button class="btn" id="bayesBtn">${db.settings.bayes ? "보정 끄기" : "보정 켜기"}</button>
       </div>
       <div class="ranklist">${ranked.slice(0, 15).map((a, i) => `
-        <div class="rank" data-key="${esc(a.key)}"><span class="i">${i + 1}</span>
+        <div class="rank" role="button" tabindex="0" data-key="${esc(a.key)}"><span class="i">${i + 1}</span>
           <span class="n">${esc(a.name)} <small>${a.n}곡</small></span>
           <span class="sc" style="color:${hue(db.settings.bayes ? a.adj : a.raw)}">${fmt(db.settings.bayes ? a.adj : a.raw)}</span></div>`).join("")
         || `<p class="hint">곡에 점수를 매기면 순위가 만들어집니다.</p>`}</div>
@@ -3440,14 +3519,14 @@ function renderStats() {
       <div class="panel">
         <h3>최고의 곡</h3><p class="cap">전체 ${T.length}곡 중</p>
         <div class="ranklist">${topT.map((t, i) => `
-          <div class="rank" data-tid="${esc(t.id)}"><span class="i">${i + 1}</span>
+          <div class="rank" role="button" tabindex="0" data-tid="${esc(t.id)}"><span class="i">${i + 1}</span>
             <span class="n">${esc(nameT(t))} <small>${esc(nameR(t))}</small></span>
             <span class="sc" style="color:${hue(t.rating)}">${fmt(t.rating)}</span></div>`).join("") || `<p class="hint">아직 없습니다.</p>`}</div>
       </div>
       <div class="panel">
         <h3>최고의 앨범</h3><p class="cap">전체 ${A.length}장 중</p>
         <div class="ranklist">${topA.map((a, i) => `
-          <div class="rank" data-aid="${esc(a.id)}"><span class="i">${i + 1}</span>
+          <div class="rank" role="button" tabindex="0" data-aid="${esc(a.id)}"><span class="i">${i + 1}</span>
             <span class="n">${esc(nameA(a))} <small>${esc(nameR(a))}</small></span>
             <span class="sc" style="color:${hue(a.rating)}">${fmt(a.rating)}</span></div>`).join("") || `<p class="hint">아직 없습니다.</p>`}</div>
       </div>
@@ -3459,14 +3538,14 @@ function renderStats() {
         <p class="cap">점선 위쪽은 곡 평균보다 앨범을 낮게 준 경우, 아래쪽은 앨범을 후하게 준 경우입니다.</p>
         ${scatterSVG(gap)}
         ${gapSorted.length ? `<div class="ranklist" style="margin-top:10px">${gapSorted.map(g => `
-          <div class="rank" data-aid="${esc(g.id)}"><span class="i"></span>
+          <div class="rank" role="button" tabindex="0" data-aid="${esc(g.id)}"><span class="i"></span>
             <span class="n">${esc(dispT(g.label))}</span>
             <span class="sc" style="color:${g.d > 0 ? hue(8.5) : hue(3)}">${g.d > 0 ? "+" : ""}${fmt(g.d)}</span></div>`).join("")}</div>` : ""}
       </div>
       <div class="panel">
         <h3>기복이 큰 앨범</h3><p class="cap">수록곡 점수의 표준편차가 큰 순서 (4곡 이상 평가한 앨범)</p>
         <div class="ranklist">${spread.map((s, i) => `
-          <div class="rank" data-aid="${esc(s.id)}"><span class="i">${i + 1}</span>
+          <div class="rank" role="button" tabindex="0" data-aid="${esc(s.id)}"><span class="i">${i + 1}</span>
             <span class="n">${esc(dispT(s.title))} <small>${esc(s.artist)}</small></span>
             <span class="sc">±${fmt(s.s)}</span></div>`).join("") || `<p class="hint">한 앨범에서 4곡 이상 평가하면 나타납니다.</p>`}</div>
         <h3 style="margin-top:22px">최근 60일 평가</h3>
@@ -3788,7 +3867,7 @@ function catHTML(c, edit, warnPh, y, ph) {
       </div>` : ""}
     </div>
 
-    ${win ? `<div class="winner">
+    ${win ? `<div class="winner" role="button" tabindex="0">
       ${win.cover ? `<img src="${esc(win.cover)}" alt="">` : `<span class="ph" style="background:${fauxCover(win.title, win.sub)}"></span>`}
       <div style="min-width:0;flex:1">
         <div class="wlab">수상</div>
@@ -3801,7 +3880,7 @@ function catHTML(c, edit, warnPh, y, ph) {
     ${noms.length ? `<div class="noms">${noms.map(({ n, i }) => {
       const isWin = c.winner && c.winner.type === n.type && c.winner.id === n.id;
       return `<div class="nom ${isWin ? "won" : ""}" data-cid="${esc(c.id)}" data-nt="${esc(n.type)}" data-ni="${esc(n.id)}">
-        <span class="nomMain">
+        <span class="nomMain" role="button" tabindex="0">
           ${i.cover ? `<img src="${esc(i.cover)}" alt="" loading="lazy">` : `<span class="ph" style="background:${fauxCover(i.title, i.sub)}"></span>`}
           <span style="min-width:0">
             <span class="nt">${esc(i.title)}${warnPh && monthUnknown(n) ? ` <span class="ttag" style="background:color-mix(in srgb,#c2683c 15%,transparent);color:#c2683c">월 미상</span>` : ""}</span>
@@ -4157,23 +4236,24 @@ async function addFromResult(r, btn) {
     if (lab) lab.textContent = "추가";
     return;
   }
-  mark("앨범 추가");
   const a = {
     id: uid("a"), title: r.title, artist: r.artist, artistKey: akey(r.artist),
     year: r.year, date: r.date || "", titleTrackId: null, genre: r.genre, cover: r.cover, appleId: r.appleId,
     rating: null, review: "", added: now(), ratedAt: null
   };
-  db.albums.push(a);
-  let msg = `${r.title} 추가`;
+  let msg = `${r.title} 추가`, list = [];
   try {
     const ts = r.via === "claude"
       ? await claudeTracks(r.title, r.artist)
       : await fetchTracks(r.appleId, db.settings.country, { title: r.title, artist: r.artist });
-    ts.forEach((t, i) => db.tracks.push(mkTrack(t, a.id, a.artist, i)));
+    list = ts.map((t, i) => mkTrack(t, a.id, a.artist, i));
     if (!ts.length) msg += " · 수록곡을 찾지 못했습니다";
   } catch (e) {
     msg += " · 수록곡 조회 실패, 앨범에서 다시 가져오세요";
   }
+  // 받는 동안 다른 기기의 기록이 들어올 수 있어, 앨범과 곡은 다 받은 뒤 한꺼번에 넣는다
+  mark("앨범 추가");
+  db.albums.push(a); db.tracks.push(...list);
   save(); render();
   autoKo(a.id);
   btn.disabled = false;
@@ -4300,8 +4380,8 @@ async function addPickedAlbums() {
   if (!picks.length) return;
   const btn = $("#aAdd");
   btn.disabled = true;
-  mark("아티스트 앨범 추가");
-  let done = 0;
+  const group = uid("u");
+  let done = 0, list;
   for (const r of picks) {
     btn.innerHTML = `<span class="spin"></span> ${done + 1} / ${picks.length}`;
     const a = {
@@ -4309,11 +4389,13 @@ async function addPickedAlbums() {
       year: r.year, date: r.date || "", titleTrackId: null, genre: r.genre, cover: r.cover, appleId: r.appleId,
       rating: null, review: "", added: now(), ratedAt: null
     };
-    db.albums.push(a);
+    list = [];
     try {
       const ts = await fetchTracks(r.appleId, db.settings.country, { title: r.title, artist: r.artist });
-      ts.forEach((t, j) => db.tracks.push(mkTrack(t, a.id, a.artist, j)));
+      list = ts.map((t, j) => mkTrack(t, a.id, a.artist, j));
     } catch (e) { /* 수록곡은 나중에 앨범에서 다시 가져오면 된다 */ }
+    mark("아티스트 앨범 추가", group);
+    db.albums.push(a); db.tracks.push(...list);
     r.have = true;
     done++;
     save();
@@ -4350,7 +4432,7 @@ async function runBulk() {
   out.innerHTML = lines.map((l, i) => `<div class="cmprow" style="align-items:center">
     <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0">${esc(l)}</span>
     <b id="bk${i}" style="white-space:nowrap;font-weight:550;color:var(--text-2)">대기</b></div>`).join("");
-  mark("여러 장 추가");
+  const group = uid("u");
   let added = 0, skip = 0, failN = 0;
   for (let i = 0; i < lines.length; i++) {
     const st = $("#bk" + i);
@@ -4368,15 +4450,17 @@ async function runBulk() {
         year: r.year, date: r.date || "", titleTrackId: null, genre: r.genre, cover: r.cover, appleId: r.appleId,
         rating: null, review: "", added: now(), ratedAt: null
       };
-      db.albums.push(a);
+      let list = [];
       st.textContent = "수록곡…";
       try {
         const ts = await fetchTracks(r.appleId, db.settings.country, { title: r.title, artist: r.artist });
-        ts.forEach((t, j) => db.tracks.push(mkTrack(t, a.id, a.artist, j)));
+        list = ts.map((t, j) => mkTrack(t, a.id, a.artist, j));
         st.textContent = `추가됨 · ${ts.length}곡`;
       } catch (e) {
         st.textContent = "추가됨 · 곡은 앨범에서 다시";
       }
+      mark("여러 장 추가", group);
+      db.albums.push(a); db.tracks.push(...list);
       st.style.color = "var(--accent)";
       added++;
       save();
@@ -4411,19 +4495,21 @@ function manualHTML(a) {
     </div>`;
 }
 function bindManual() {
-  const a = addState.editing;
   $("#mSave").onclick = () => {
+    const a = addState.editing && album(addState.editing.id);
+    if (addState.editing && !a) return closeDlg();
     const title = $("#mTitle").value.trim();
     if (!title) return toast("앨범명을 입력해 주세요");
     mark(a ? "앨범 정보 수정" : "앨범 추가");
     if (a) {
       setKo(a, $("#mTitleKo").value);
+      const was = a.artistKey;
       a.title = title; a.artist = $("#mArtist").value.trim(); a.artistKey = akey(a.artist);
       const dv = $("#mDate").value.trim();
       a.date = /^\d{4}-\d{2}-\d{2}$/.test(dv) ? dv : "";
       a.year = dv.slice(0, 4);
       a.genre = $("#mGenre").value.trim(); a.cover = $("#mCover").value.trim();
-      for (const t of albumTracks(a.id)) if (!t.artist) { t.artist = a.artist; t.artistKey = a.artistKey; }
+      for (const t of albumTracks(a.id)) if (!t.artist || t.artistKey === was) { t.artist = a.artist; t.artistKey = a.artistKey; }
       save(); render(); renderSheet(); closeDlg(); toast("저장했습니다");
       return;
     }
@@ -4676,7 +4762,7 @@ async function ingest(incoming, name) {
   const aKeyOf = (a) => akey(a.title) + "|" + a.artistKey;
   const byId = new Map(db.albums.map(a => [a.id, a]));
   const byName = new Map(db.albums.map(a => [aKeyOf(a), a]));
-  const idMap = new Map();
+  const idMap = new Map(), trkMap = new Map(), titles = [];
   let addA = 0, updA = 0, addT = 0, updT = 0;
   for (const a of inc.albums) {
     const hitA = byId.get(a.id) || byName.get(aKeyOf(a));
@@ -4690,16 +4776,22 @@ async function ingest(incoming, name) {
       if (a.date && !hitA.date) hitA.date = a.date;
       if ((a.flags || []).length) hitA.flags = mergeFlags(hitA.flags, a.flags);
       if (a.genre && !hitA.genre) hitA.genre = a.genre;
+      if (a.titleTrackId && !hitA.titleTrackId) titles.push([hitA, a.titleTrackId]);
       updA++;
     } else {
       idMap.set(a.id, a.id);
+      if (a.titleTrackId) { titles.push([a, a.titleTrackId]); a.titleTrackId = null; }
       db.albums.push(a); byId.set(a.id, a); byName.set(aKeyOf(a), a); addA++;
     }
   }
+  const trkById = new Map(db.tracks.map(t => [t.id, t]));
   for (const t of inc.tracks) {
     const targetAlbum = t.albumId ? idMap.get(t.albumId) || t.albumId : null;
-    const exist = db.tracks.find(x => x.albumId === targetAlbum && akey(x.title) === akey(t.title)
+    const same = trkById.get(t.id), id = t.id;
+    const exist = (same && same.albumId === targetAlbum && same) || db.tracks.find(x => x.albumId === targetAlbum && akey(x.title) === akey(t.title)
       && (targetAlbum || x.artistKey === t.artistKey));
+    if (!exist && same) t.id = uid("t");
+    trkMap.set(id, exist ? exist.id : t.id);
     if (exist) {
       if (isNum(t.rating)) { exist.rating = t.rating; exist.ratedAt = t.ratedAt || now(); }
       if (t.review) exist.review = t.review;
@@ -4712,6 +4804,7 @@ async function ingest(incoming, name) {
       db.tracks.push(t); addT++;
     }
   }
+  for (const [a, id] of titles) { const t = track(trkMap.get(id)); if (t && t.albumId === a.id) a.titleTrackId = t.id; }
   for (const aw of inc.awards || []) if (!db.awards.some(x => x.year === aw.year && x.phase === aw.phase)) db.awards.push(aw);
   for (const ar of inc.artists) {
     const cur = db.artists.find(x => x.key === ar.key);
@@ -4811,14 +4904,16 @@ async function backfillDates() {
   const todo = db.albums.filter(a => a.appleId && !a.date);
   if (!todo.length) return toast("모든 앨범에 발매일이 있습니다");
   if (!confirm(`발매일이 없는 앨범 ${todo.length}장을 애플에서 조회합니다.\n한 장에 1초쯤 걸립니다. 진행할까요?`)) return;
-  mark("발매일 채우기");
-  let okN = 0;
+  const got = [];
   for (const [i, a] of todo.entries()) {
     setSave(`발매일 조회 ${i + 1}/${todo.length}…`);
     const m = await fetchAlbumMeta(a.appleId, db.settings.country);
-    if (m && m.date) { a.date = m.date; if (!a.year) a.year = m.year; okN++; }
+    if (m && m.date) got.push([a.id, m]);
     if (i < todo.length - 1) await new Promise(r => setTimeout(r, 900));
   }
+  mark("발매일 채우기");
+  let okN = 0;
+  for (const [id, m] of got) { const a = album(id); if (a && !a.date) { a.date = m.date; if (!a.year) a.year = m.year; okN++; } }
   save(true); render();
   if (ui.sheet) renderSheet();
   toast(`${okN}장의 발매일을 채웠습니다`);
@@ -4845,23 +4940,26 @@ async function koFetch(appleId) {
 function koPlan(a, d) {
   const ts = albumTracks(a.id), rows = d.tracks || [];
   const byId = new Map(rows.filter(x => x.id).map(x => [String(x.id), x]));
-  const tracks = [];
+  const tracks = [], nums = [];
   ts.forEach((t, i) => {
     let x = t.appleId ? byId.get(String(t.appleId)) : null;
     if (!x && rows.length === ts.length) {
       x = rows[i];
       if (x.ms && t.ms && Math.abs(x.ms - t.ms) > 3000) x = null;
     }
+    if (x && x.id && !t.appleId) nums.push([t.id, +x.id]);
     const ko = x && koNew(x.title, t);
     if (ko) tracks.push({ id: t.id, en: t.title, ko });
   });
-  return { id: a.id, en: a.title, ko: koNew(d.title, a), tracks, artists: d.artists || [] };
+  return { id: a.id, en: a.title, ko: koNew(d.title, a), tracks, nums, artists: d.artists || [] };
 }
 function koApply(p) {
   const a = album(p.id);
   if (!a) return;
   if (p.ko && !a.titleKo) a.titleKo = p.ko;
   a.koDone = true;
+  // 곡의 애플 번호. 허브가 최근 기록에서 곡을 찾아 들려줄 때 쓴다
+  for (const [id, n] of p.nums) { const t = track(id); if (t && !t.appleId) t.appleId = n; }
   for (const x of p.tracks) { const t = track(x.id); if (t && !t.titleKo) t.titleKo = x.ko; }
 }
 /* 애플의 아티스트 번호가 같은데 이름이 다르게 들어온 아티스트를 찾는다. 여러 명이 함께한 앨범은 보지 않는다. */
@@ -4903,7 +5001,7 @@ async function autoKo(id) {
   } catch (e) { /* 앨범 추가는 이미 끝났다 */ }
 }
 function openKoFill() {
-  const todo = db.albums.filter(a => a.appleId && !a.koDone).map(a => a.id);
+  const todo = db.albums.filter(a => a.appleId && (!a.koDone || !albumTracks(a.id).some(t => t.appleId))).map(a => a.id);
   let stop = false, plans = [], miss = [], bad = [];
   el.dlgTitle.textContent = "국문 제목 일괄 채우기";
   el.dlgBody.innerHTML = `
@@ -4943,11 +5041,11 @@ function openKoFill() {
     if (plans.length) review();
   };
   function review() {
-    const list = plans.filter(p => p.ko || p.tracks.length), nT = list.reduce((s, p) => s + p.tracks.length, 0), nA = list.filter(p => p.ko).length;
+    const list = plans.filter(p => p.ko || p.tracks.length), nT = list.reduce((s, p) => s + p.tracks.length, 0), nA = list.filter(p => p.ko).length, nN = plans.reduce((s, p) => s + p.nums.length, 0);
     const ms = sameArtists(plans);
     out.innerHTML = `
       ${ms.length ? `<h3 class="koh">같은 아티스트 합치기</h3>${ms.map((m, i) => `<label class="koc"><input type="checkbox" data-i="${i}" checked><span>${esc(m.fromName)} → ${esc(m.intoName)}</span></label>`).join("")}` : ""}
-      <h3 class="koh">국문 제목 · 앨범 ${nA} · 곡 ${nT}</h3>
+      <h3 class="koh">국문 제목 · 앨범 ${nA} · 곡 ${nT}${nN ? ` · 애플 곡 번호 ${nN}` : ""}</h3>
       <div class="kolist">${list.map(p => `<div class="kog"><b>${esc(dispT(p.en))}${p.ko ? ` → ${esc(dispT(p.ko))}` : ""}</b>${p.tracks.map(t => `<div>${esc(t.en)}<span>${esc(t.ko)}</span></div>`).join("")}</div>`).join("") || `<p class="hint">새로 넣을 국문 제목이 없습니다</p>`}</div>
       ${miss.length ? `<details class="kom"><summary>애플 뮤직에 없는 앨범 ${miss.length}</summary>${miss.map(a => `<div>${esc(nameR(a))} · ${esc(dispT(a.title))}</div>`).join("")}</details>` : ""}
       <div class="rate-actions" style="margin-top:14px"><button class="btn primary" id="koSave">저장</button></div>`;
@@ -5064,6 +5162,10 @@ window.addEventListener("drop", (e) => {
   if (f) readFile(f);
 });
 
+/* 누르면 열리는 줄은 키보드로도 연다 */
+document.addEventListener("keydown", (e) => {
+  if ((e.key === "Enter" || e.key === " ") && e.target.matches("[role=button].tt,.rank,.nomMain,.winner")) { e.preventDefault(); e.target.click(); }
+});
 document.addEventListener("keydown", (e) => {
   const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z" && !typing) { e.preventDefault(); undo(); return; }
@@ -5074,7 +5176,8 @@ document.addEventListener("keydown", (e) => {
     else el.menu.classList.remove("open");
     return;
   }
-  if (typing) return;
+  // 브라우저 단축키(Ctrl+4 등)와 창이 열려 있을 때는 바탕 화면을 바꾸지 않는다
+  if (typing || e.metaKey || e.ctrlKey || e.altKey || ui.sheet || el.dlg.classList.contains("show")) return;
   if (e.key === "/") { e.preventDefault(); $("#q").focus(); }
   else if (e.key.toLowerCase() === "n") { e.preventDefault(); openAdd(); }
   else if (e.key === "6") Hall.open();
