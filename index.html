@@ -1030,12 +1030,12 @@ body.noglass .pl-flow .wash{display:none}
 .pl-nav:hover{background:rgba(120,120,128,.5)}.pl-nav:active{transform:scale(.94)}
 .pl-nav[hidden],.sheet:not(.show) .pl-nav{display:none}
 @media(max-width:1219px){.pl-nav{display:none}}
-@media(max-width:1000px) and (min-width:821px){.pl-top{gap:7px}.pl-top .seg.sm button{padding:5px 7px}.pl-top .seg+.seg{margin:0}.pl-top .sel{padding-right:26px}.pl-top .count{display:none}.pl-top .menuwrap{margin-left:auto}#topSeg button{padding:5px 8px;font-size:13.5px}.brand em{display:none}.bar-in{padding-left:14px;padding-right:14px;gap:9px}.savechip{width:8px;height:8px;overflow:hidden;border-radius:50%;font-size:0;background:#30b85a}.savechip[data-state="busy"]{background:var(--accent)}.savechip[data-state="warn"]{background:#ff9f0a}.savechip[data-state="error"]{background:#ff453a}}
+@media(max-width:1000px) and (min-width:821px){.pl-top{gap:7px}.pl-top .seg.sm button{padding:5px 7px}.pl-top .seg+.seg{margin:0}.pl-top .sel{padding-right:26px}.pl-top .count{min-width:max-content}.pl-top .menuwrap{margin-left:auto}#topSeg button{padding:5px 8px;font-size:13.5px}.brand em{display:none}.bar-in{padding-left:14px;padding-right:14px;gap:9px}.savechip{width:8px;height:8px;overflow:hidden;border-radius:50%;font-size:0;background:#30b85a}.savechip[data-state="busy"]{background:var(--accent)}.savechip[data-state="warn"]{background:#ff9f0a}.savechip[data-state="error"]{background:#ff453a}}
 @media(max-width:820px){
 .plw .pw{padding:0 14px}
 .pl-top{padding-top:16px;gap:9px;margin-bottom:14px}
 .pl-top .seg.sm button{padding:7px 10px}
-.pl-top .count{text-align:left}
+.pl-top .count{text-align:left;min-width:max-content}
 .pl-wall{--z:clamp(62px,21vw,96px);gap:7px;padding-bottom:130px}
 .plw .thead{display:none}
 .pl-body{grid-template-columns:minmax(0,1fr) 16px;gap:10px;padding-bottom:130px}
@@ -6234,7 +6234,7 @@ const Pl = (() => {
   const small = () => innerWidth <= 820, N = (n) => n.toLocaleString("ko-KR");
   const svg = (d) => `<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
   const I = { plus: svg('<path d="M12 5v14M5 12h14" stroke-width="2.5"/>'), ok: svg('<path d="M5 12.500l4.5 4.500L19 7.5" stroke-width="2.6"/>'), prev: svg('<path d="M14.5 6l-6 6 6 6"/>'), next: svg('<path d="M9.5 6l6 6-6 6"/>') };
-  let pl = blank(), look = LS.get("pl_look") || "wall", sort = LS.get("pl_sort") || "added", filter = "all", artTab = "ar";
+  let pl = blank(), look = LS.get("pl_look") || "wall", sort = LS.get("pl_sort") || "added", filter = "all", artTab = "ar", year = "all", month = "all", years = [];
   let R = [], G = new Map(), view = "", refresh = () => {}, ctl = new AbortController(), sha = null, synced = 0, syncT = 0, busy = false, dirtyPl = false;
   try { const c = JSON.parse(LS.get(PL_KEY) || "null"); if (c && Array.isArray(c.rows)) pl = { ...blank(), ...c }; } catch (e) { /* 깨졌으면 다시 불러오게 둔다 */ }
   if (!PL_LOOKS.some(l => l[0] === look)) look = "wall";
@@ -6363,6 +6363,11 @@ const Pl = (() => {
     };
     const hide = new Set(pl.hide);
     R = pl.rows.map((r, n) => ({ r, n })).filter(x => !isVideo(x.r)).map(({ r, n }) => { const k = keyOf(r), t = find(r, k); return { r, n, k, t, id: t ? (t.albumId ? "a:" + t.albumId : "t:" + t.id) : "m:" + k }; }).filter(x => x.t || !hide.has(x.k));
+    /* 발매 연·월 필터(앨범 탭과 같은 기준). 기록에 있으면 그 앨범의 발매일, 없으면 애플에서 찾은 발매일, 그것도 없으면 음악 앱의 연도로 본다 */
+    for (const x of R) { const a = x.t ? A.get(x.t.albumId) : pl.art[x.k]; x.d = String((a && (a.date || a.year)) || x.r[6] || ""); }
+    years = [...new Set(R.map(x => x.d.slice(0, 4)))].filter(Boolean).sort().reverse();
+    if (!years.includes(year)) year = month = "all";
+    if (year !== "all") R = R.filter(x => x.d.slice(0, 4) === year && (month === "all" || x.d.slice(5, 7) === month));
     /* 순서의 기준은 rows의 차례(음악 앱의 플레이리스트 순서) 하나다. 오래된 순은 그대로, 최신순은 거꾸로.
        날짜(r[4])는 플레이리스트에서 자리를 옮긴 곡과 맞지 않으므로 정렬에 쓰지 않고 보여주기만 한다(형진 2026-12-26). */
     R.sort({ added: (a, b) => b.n - a.n, old: (a, b) => a.n - b.n, plays: (a, b) => b.r[5] - a.r[5] || b.n - a.n }[sort]); G = new Map();
@@ -6666,7 +6671,7 @@ const Pl = (() => {
   const FILTERS = [["all", "전체"], ["r", "평가함"], ["u", "미평가"], ["m", "미추가"]];
   const pass = (x) => filter === "all" || st(x) === filter;
   const recount = () => $$("[data-c]", el.wrap).forEach(b => b.textContent = N(cnt(b.dataset.c)));
-  function status() { const s = $(".pl-st", el.wrap); if (s) s.textContent = prog || (view === "artist" ? `앨범 ${N(missing().length)}장` : `${N(R.length)}곡`) + (small() ? "" : ` · ${new Date(pl.at).toLocaleDateString("ko-KR", { month: "long", day: "numeric" })} 기준`); }
+  function status() { const s = $(".pl-st", el.wrap); if (s) s.textContent = (year === "all" && prog) || (view === "artist" ? `앨범 ${N(missing().length)}장` : year === "all" ? `${N(R.length)}곡` : `앨범 ${N(G.size)}장 · ${N(R.length)}곡`) + (small() || year !== "all" ? "" : ` · ${new Date(pl.at).toLocaleDateString("ko-KR", { month: "long", day: "numeric" })} 기준`); }
   function leave() { ctl.abort(); ctl = new AbortController(); refresh = () => {}; view = ""; }
   function pick(v) { look = v; LS.set("pl_look", v); view = ""; scrollTo(0, 0); draw(); }
   /* 점수를 입력하거나 끄는 동안에는 다시 그리지 않고 끝나기를 기다린다 */
@@ -6685,6 +6690,8 @@ const Pl = (() => {
     box.innerHTML = `<div class="pw"><div class="toolbar pl-top">${seg("l", PL_LOOKS, want)}
         ${want === "artist" ? seg("t", [["ar", "아티스트별"], ["al", "앨범별"]], artTab) : want === "flow" ? "" : seg("f", FILTERS.map(([k, n]) => [k, k === "all" ? n : `<i class="pl-dot ${k}"></i>${n} <span class="num" data-c="${k}">${N(cnt(k))}</span>`]), filter)}
         ${want === "artist" ? "" : `<select class="sel" id="plSort" aria-label="정렬"><option value="added">최신순</option><option value="old">오래된 순</option><option value="plays">많이 들은 순</option></select>`}
+        <select class="sel" id="plYear" aria-label="발매 연도"><option value="all">전체 연도</option>${years.map(y => `<option value="${esc(y)}">${esc(y)}년 발매</option>`).join("")}</select>
+        ${year === "all" ? "" : `<select class="sel" id="plMonth" aria-label="발매 월"><option value="all">1~12월</option>${Array.from({ length: 12 }, (_, i) => `<option value="${String(i + 1).padStart(2, "0")}">${i + 1}월</option>`).join("")}</select>`}
         <span class="count pl-st" role="status"></span>
         <div class="menuwrap"><button class="btn icon" id="plMore" aria-label="플레이리스트 더 보기"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2.2"/><circle cx="12" cy="12" r="2.2"/><circle cx="19" cy="12" r="2.2"/></svg></button><div class="menu"></div></div></div></div><div id="plv"></div>`;
     $$("[data-l]", box).forEach(b => b.onclick = () => { if (ui.q) { ui.q = ""; $("#q").value = ""; } pick(b.dataset.l); });
@@ -6693,6 +6700,9 @@ const Pl = (() => {
     $$("[data-t]", box).forEach(b => b.onclick = () => { artTab = b.dataset.t; press("t", artTab); refresh(); });
     const so = $("#plSort");
     if (so) { so.value = sort; so.onchange = () => { sort = so.value; LS.set("pl_sort", sort); view = ""; scrollTo(0, 0); draw(); }; }
+    for (const [id, get, set] of [["#plYear", () => year, (v) => { year = v; month = "all"; }], ["#plMonth", () => month, (v) => { month = v; }]]) {
+      const n = $(id); if (n) { n.value = get(); n.onchange = () => { set(n.value); view = ""; scrollTo(0, 0); draw(); }; }
+    }
     const menu = $(".menu", box);
     $("#plMore").onclick = (e) => {
       e.stopPropagation();
@@ -6859,7 +6869,7 @@ const Pl = (() => {
       groups = [...by.values()].map(l => ({ list: l, name: showName(lead(l[0]) || "Various Artists"), n: l.reduce((s, g) => s + g.rows.length, 0) })).sort((a, b) => b.list.length - a.list.length || b.n - a.n);
       const s = [artTab, small(), ...miss.map(g => g.id + (cov(g) ? 1 : 0) + adding.has(g.k))].join(); if (s === sig) return; sig = s;
       const w = Math.min(290, innerWidth - 28) - 36, c = small() ? 104 : 116;
-      box.firstChild.innerHTML = !miss.length ? '<div class="empty"><h2>모든 앨범을 추가했습니다</h2></div>' : artTab === "ar"
+      box.firstChild.innerHTML = !miss.length ? (year === "all" ? '<div class="empty"><h2>모든 앨범을 추가했습니다</h2></div>' : NONE.replace("곡이", "앨범이")) : artTab === "ar"
         ? `<div class="pl-as">${groups.map((g, i) => { const f = g.list.slice(0, 6), sp = Math.min(48, (w - c) / Math.max(1, f.length - 1)), wait = g.list.some(x => adding.has(x.k)); return `<div class="pl-a">${wash(g.list[0], "bg")}<button class="pl-fan" data-o="${i}" aria-label="${esc(g.name)} 미추가 앨범 보기">${f.map((x, j) => `<span style="--j:${j};left:${j * sp}px;z-index:${9 - j};transform:scale(${1 - j * .045})">${art(x, 300)}</span>`).join("")}</button><div class="pl-b"><div><b class="el">${esc(g.name)}</b><small class="num">앨범 ${g.list.length}장 · 내 곡 ${N(g.n)}곡</small></div><button class="btn" data-g="${i}" aria-label="${esc(g.name)} 앨범 ${g.list.length}장 추가" ${wait ? "disabled" : ""}>${wait ? '<span class="spin"></span>' : g.list.length > 1 ? "모두 추가" : "추가"}</button></div></div>`; }).join("")}</div>`
         : `<div class="grid pl-g">${[...miss].sort((a, b) => b.rows.length - a.rows.length).map(g => card(g, true)).join("")}</div>`;
       status();
