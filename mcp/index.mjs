@@ -172,6 +172,11 @@ export default {
         const items = selected.flatMap(type => matching.filter(item => item.kind === type).slice(0, 8));
         return json({artistKey:artist, aliases, items:items.slice(0, limit)});
       }
+      // 찾는 말이 없으면 최근에 평가한 것부터 준다. 허브가 앞부분만 받아 최근 기록으로 보여 준다.
+      if (!query) {
+        const at = item => new Date(item.updatedAt ?? 0).getTime() || 0;
+        matching.sort((a, b) => (b.rating !== null) - (a.rating !== null) || at(b) - at(a));
+      }
       return json({items:matching.slice(0, limit)});
     } catch (error) { console.error('음악 데이터 조회 실패:', error instanceof Error ? error.message : 'unknown'); return json({error:'data_unavailable'}, 502); }
   },
