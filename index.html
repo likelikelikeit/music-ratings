@@ -968,7 +968,7 @@ const SNAP_KEYS = ["snap_0", "snap_1", "snap_2"];
 
 let db = {
   version: 2, albums: [], tracks: [], artists: [], awards: [],
-  settings: { theme: "auto", glass: true, country: "KR", bayes: true, tidy: true, doSplit: [], alias: {}, artistName: {}, hall: [] }
+  settings: { theme: "auto", glass: true, country: "KR", bayes: true, tidy: true, doSplit: [], alias: {}, artistName: {}, artistKo: {}, artistEn: {}, artistPick: {}, hall: [] }
 };
 let ui = {
   view: "albums", q: "", albSort: "added", albFilter: "all",
@@ -1502,7 +1502,7 @@ function normalize(d) {
   if (d && d.updatedAt) out.updatedAt = d.updatedAt;
   if (!Array.isArray(out.settings.doSplit)) out.settings.doSplit = [];
   if (!out.settings.alias || typeof out.settings.alias !== "object") out.settings.alias = {};
-  if (!out.settings.artistName || typeof out.settings.artistName !== "object") out.settings.artistName = {};
+  for (const k of ["artistName", "artistKo", "artistEn", "artistPick"]) if (!out.settings[k] || typeof out.settings[k] !== "object") out.settings[k] = {};
   delete out.settings.noSplit;
   if (!Array.isArray(out.settings.aliasSkip)) out.settings.aliasSkip = [];
   if (!out.settings.appleArtist || typeof out.settings.appleArtist !== "object") out.settings.appleArtist = {};
@@ -1610,15 +1610,23 @@ function creditsOf(name) {
 function creditLinks(name) {
   return creditsOf(name).map(n => {
     const k = primaryKey(akey(n));
-    const disp = nameMap()[k] || n;
+    const disp = showName(n);
     return `<span class="wl" data-k="${esc(k)}">${esc(disp)}</span>`;
   }).join(`<span style="color:var(--text-3);font-weight:400"> · </span>`);
 }
-/* 화면에 쓰는 아티스트 이름. 묶어 둔 표기("HANRORO")도 아티스트 화면에서 정한 이름("한로로")으로 보여준다. */
-function nameR(x) {
-  const raw = String(x.artist || "");
-  return creditsOf(raw).reduce((out, n) => { const d = nameMap()[primaryKey(akey(n))]; return d && d !== n ? out.replace(n, () => d) : out; }, raw);
+/* 화면에 쓰는 아티스트 이름. 설정이 국문이면 애플 뮤직 한국의 이름(백예린)을, 영문이면 영문 이름을 쓴다.
+   없으면 묶을 때 정한 이름, 그것도 없으면 저장된 표기 그대로다. 기록과 매칭에는 늘 저장된 표기를 쓴다. */
+const pickKey = (k) => (koOn() ? "ko:" : "en:") + k; // 아티스트 창에서 직접 고른 이름이 먼저다
+const nameOfKey = (k) => db.settings.artistPick[pickKey(k)] || (koOn() ? db.settings.artistKo : db.settings.artistEn)[k] || nameMap()[k] || "";
+const CRED_SEP = new RegExp("(" + CRED_RE.source + ")", "i");
+function showName(n) {
+  const raw = String(n || ""), own = nameOfKey(primaryKey(akey(raw)));
+  if (own) return own;
+  const parts = raw.split(CRED_SEP);
+  // 함께한 이름은 한 사람씩 바꾼다. 짝수 자리가 이름, 홀수 자리가 구분 기호다
+  return parts.length < 2 ? raw : parts.map((x, i) => (i % 2 ? "" : nameOfKey(primaryKey(akey(x)))) || x).join("");
 }
+const nameR = (x) => showName(x.artist);
 function bindCredits() {
   $$(".wl", el.sheetBody).forEach(b => b.onclick = () => { if (b.dataset.k) openSheet("artist", b.dataset.k); });
 }
@@ -1660,10 +1668,9 @@ function artistList() {
     const exact = savedList.find(x => x.key === e.key);
     const own = (exact && isNum(exact.rating)) ? exact.rating : (savedList.find(x => isNum(x.rating))?.rating ?? null);
     const note = (exact && exact.note) || (savedList.find(x => x.note)?.note || "");
-    const chosen = nameMap()[e.key];
-    const name = chosen || e.names.get(e.key) || e.name;
+    const raw = e.names.get(e.key) || e.name;
     out.push({
-      key: e.key, name, names: [...e.names.values()], albums: e.albums, tracks: e.tracks,
+      key: e.key, name: nameOfKey(e.key) || showName(raw), raw, names: [...e.names.values()], albums: e.albums, tracks: e.tracks,
       albAvg: ar.length ? r1(mean(ar)) : null,
       trkAvg: tr.length ? r1(mean(tr)) : null,
       nRated: tr.length, own, note
@@ -1681,7 +1688,7 @@ function artistIndex() {
   if (_artIdx) return _artIdx;
   _artIdx = new Map();
   for (const a of artistList()) {
-    _artIdx.set(a.key, [a.name, ...a.names, a.key, ...aliasesOf(a.key)].join(" ").toLowerCase());
+    _artIdx.set(a.key, [a.name, ...a.names, a.key, ...aliasesOf(a.key), db.settings.artistKo[a.key], db.settings.artistEn[a.key]].join(" ").toLowerCase());
   }
   return _artIdx;
 }
@@ -2502,7 +2509,7 @@ function rateTrack(t, v) {
 /* ---------- 아티스트 ---------- */
 function renderArtists() {
   const q = ui.q.trim().toLowerCase();
-  let list = artistList().filter(a => !q || hit([a.name, ...a.names, ...aliasesOf(a.key)].join(" "), q));
+  let list = artistList().filter(a => !q || hit(artistIndex().get(a.key), q));
   list.sort((a, b) => {
     if (ui.artSort === "name") return a.name.localeCompare(b.name, "ko");
     if (ui.artSort === "count") return (b.albums.length + b.tracks.length) - (a.albums.length + a.tracks.length);
@@ -2728,14 +2735,14 @@ function renderSettings() {
     : `<svg viewBox="0 0 260 60">${SLIDERS[k][1](260, 7.2, { seed: "설정" })}</svg>`;
   const body = [
     () => row("모양", seg("theme", S.theme, [["auto", "자동"], ["light", "라이트"], ["dark", "다크"]]))
-      + row("제목", seg("titleLang", koOn() ? "ko" : "en", [["en", "영문"], ["ko", "국문"]]))
+      + row("제목 · 이름", seg("titleLang", koOn() ? "ko" : "en", [["en", "영문"], ["ko", "국문"]]))
       + sw("tidy", "‘- EP’ 꼬리표 감추기", S.tidy) + sw("glass", "유리 효과", S.glass),
     () => `<h3 style="margin-top:0">앨범 · 곡 창</h3><div class="st-tiles">${WIN_LOOKS.map(k => tile("winLook", k, winLook(), WIN_ART[k][0], `<svg viewBox="0 0 96 60" fill="currentColor" stroke-width="3" stroke-linecap="round"><g>${WIN_ART[k][1].replace(/<path/g, `<path stroke="currentColor" opacity=".55"`)}</g></svg>`)).join("")}</div>
       <div style="margin-top:8px">${sw("winGlass", "리퀴드 글래스", S.winGlass)}</div>
       <h3>점수 슬라이더</h3><div class="st-demo"><span class="bigscore set" id="stVal"><span class="v"></span></span><div class="rangewrap"><div class="sld" id="stSld"></div></div></div>
       <div class="st-tiles sl">${Object.keys(SLIDERS).map(k => tile("slider", k, sldKey(), SLIDERS[k][0], mini(k))).join("")}</div>`,
     () => act("json", "JSON으로 내보내기") + act("csv", "CSV로 내보내기") + act("import", "파일에서 가져오기") + act("snaps", "복구 지점")
-      + act("fixdates", "발매일 일괄 채우기") + act("fixko", "국문 제목 일괄 채우기")
+      + act("fixdates", "발매일 일괄 채우기") + act("fixko", "국문 제목 · 이름 일괄 채우기")
       + row("검색 스토어", seg("country", S.country, [["KR", "한국"], ["US", "미국"], ["JP", "일본"], ["GB", "영국"]])),
     () => act("sync", "지금 동기화") + act("forcepull", "저장소에서 다시 받기") + act("ghcfg", "GitHub 연결") + act("hubcfg", "허브 연결")
   ][i]();
@@ -3193,13 +3200,13 @@ function renderArtistSheet() {
     toast("분리했습니다");
   });
   $$(".alName").forEach(b => b.onclick = () => {
-    nameMap()[a.key] = b.dataset.n;
+    db.settings.artistPick[pickKey(a.key)] = b.dataset.n;
     save(); render(); renderSheet();
   });
   if ($("#nsSplit")) $("#nsSplit").onclick = () => {
     db.settings.doSplit.push(a.key);
     save(); render();
-    const first = splitName(a.name)[0];
+    const first = splitName(a.raw)[0];
     openSheet("artist", akey(first));
     toast(`"${a.name}"을(를) 참여자별로 나눴습니다`);
   };
@@ -3233,17 +3240,17 @@ function aliasSecHTML(a) {
   const cands = mergeCandidates(a);
   const suggest = cands.filter(c => c.score <= 2).slice(0, 3);
   if (!cands.length) return "";
-  const names = a.names.filter((n, i, arr) => arr.indexOf(n) === i);
+  const names = [...new Set([...a.names, nameMap()[a.key], db.settings.artistKo[a.key], db.settings.artistEn[a.key]].filter(Boolean))];
   return `<div class="sec">
     <h3>이름 정리</h3>
     ${al.length ? `
       <p class="hint" style="margin:0 0 8px">표기가 다른 이름들을 한 아티스트로 묶어 두었습니다.</p>
       ${al.map(k => `<div class="cmprow" style="align-items:center"><span>${esc(nameMap()[k] || k)}</span>
         <button class="btn alSplit" data-k="${esc(k)}">분리</button></div>`).join("")}
-      ${names.length > 1 ? `<div style="margin-top:10px"><span class="hint" style="display:block;margin-bottom:6px">표시할 이름</span>
+      <div style="height:14px"></div>` : ""}
+    ${names.length > 1 ? `<div style="margin-bottom:14px"><span class="hint" style="display:block;margin-bottom:6px">표시할 이름 (${koOn() ? "국문" : "영문"})</span>
         <div class="marks">${names.map(n => `<button class="mark alName ${a.name === n ? "on" : ""}" data-n="${esc(n)}"
           style="${a.name === n ? "background:color-mix(in srgb,var(--accent) 16%,transparent);color:var(--accent)" : ""}">${esc(n)}</button>`).join("")}</div></div>` : ""}
-      <div style="height:14px"></div>` : ""}
     <p class="hint" style="margin:0 0 8px">같은 아티스트인데 표기가 달라 따로 잡혔다면 합쳐 주세요.</p>
     ${suggest.length ? `<div class="marks" style="margin-bottom:10px">${suggest.map(c =>
       `<button class="mark alQuick" data-k="${esc(c.x.key)}">${esc(c.x.name)}와(과) 합치기</button>`).join("")}</div>` : ""}
@@ -3263,6 +3270,10 @@ function joinArtists(fromKey, intoKey, intoName) {
   for (const k of Object.keys(m)) if (primaryKey(k) === fromKey) m[k] = intoKey;
   m[fromKey] = intoKey;
   if (intoName) nameMap()[intoKey] = intoName;
+  for (const names of [db.settings.artistKo, db.settings.artistEn]) {
+    if (names[fromKey] && !names[intoKey]) names[intoKey] = names[fromKey];
+    delete names[fromKey];
+  }
   const fromRec = db.artists.find(x => x.key === fromKey);
   const intoRec = db.artists.find(x => x.key === intoKey);
   if (fromRec) {
@@ -3292,7 +3303,7 @@ function mergeArtists(fromKey, intoKey, intoName) {
   openSheet("artist", intoKey);
 }
 function collabSecHTML(a) {
-  const parts = splitName(a.name);
+  const parts = splitName(a.raw);
   const canSplit = parts.length > 1 && !(db.settings.doSplit || []).includes(a.key);
   // 이 아티스트가 참여자로 등장하는, 이미 나눠 둔 결합 이름들
   const splitRaws = new Set();
@@ -3681,7 +3692,7 @@ function nomNow(n, year, ph) {
   const al = o.albums.filter(a => inPhase(albDate(a), year, ph));
   const ts = o.tracks.filter(t => isNum(t.rating) && t.albumId && inPhase(albDate(album(t.albumId)), year, ph));
   return {
-    title: o.name, sub: `앨범 ${al.length} · 평가 ${ts.length}곡`, rating: ts.length ? r1(mean(ts.map(t => t.rating))) : null,
+    title: o.name, en: db.settings.artistEn[o.key] || o.raw, ko: db.settings.artistKo[o.key] || "", sub: `앨범 ${al.length} · 평가 ${ts.length}곡`, rating: ts.length ? r1(mean(ts.map(t => t.rating))) : null,
     cover: (al.find(x => x.cover) || o.albums.find(x => x.cover) || {}).cover || ""
   };
 }
@@ -3689,7 +3700,9 @@ function nomNow(n, year, ph) {
 function nomInfo(n, year, ph) {
   const cur = nomNow(n, year, ph), s = n.snap;
   if (!s) return cur;
-  return cur ? { ...cur, sub: n.type === "track" ? cur.sub : s.sub || cur.sub, rating: s.rating }
+  // 앨범은 이름만 지금 것으로 쓰고 "곡 평균" 표시는 그때 것을 따른다
+  const sub = !cur || n.type === "track" ? cur && cur.sub : n.type === "album" ? nameR(nomLive(n)) + (/ · 곡 평균$/.test(s.sub) ? " · 곡 평균" : "") : s.sub || cur.sub;
+  return cur ? { ...cur, sub, rating: s.rating }
     : { ...s, title: (koOn() && s.titleKo) || s.title };
 }
 /* 수상을 정하면 그 부문 후보의 제목·커버·점수를 저장한다. 이미 저장한 것은 바꾸지 않는다. */
@@ -4984,6 +4997,49 @@ function sameArtists(plans) {
   }
   return merges;
 }
+/* 앨범 페이지에 함께 적힌 아티스트의 국문 이름과, iTunes의 영문 이름을 짝짓는다.
+   한 번 확인한 아티스트는 국문 이름이 없어도 빈 값으로 남겨 다시 묻지 않는다. */
+async function artistNames(plans) {
+  const ids = [...new Set(plans.flatMap(p => p.artists.map(x => x.id)).filter(Boolean))], en = {};
+  let whole = true;
+  for (let i = 0; i < ids.length; i += 100) {
+    try { for (const r of (await apiGet(`https://itunes.apple.com/lookup?id=${ids.slice(i, i + 100).join(",")}`)).results || []) if (!/^the orchard$/i.test(r.artistName)) en[r.artistId] = r.artistName || ""; } // 애플이 유통사 이름을 잘못 넣은 경우가 있다
+    catch (e) { whole = false; /* 영문 이름은 저장된 표기로도 된다 */ }
+  }
+  const list = new Map(artistList().map(x => [x.key, x])), out = new Map();
+  const latin = (n) => n && !HANGUL.test(n) ? n : "";
+  for (const p of plans) {
+    const a = album(p.id);
+    if (!a) continue;
+    const parts = splitName(a.artist), pair = new Map();
+    for (const x of p.artists) {
+      const same = [en[x.id], x.name, db.settings.appleArtist[x.id]].filter(Boolean).map(n => primaryKey(akey(n)));
+      const raw = parts.length === 1 && p.artists.length === 1 ? a.artist : [a.artist, ...parts].find(n => same.includes(primaryKey(akey(n))));
+      if (raw) pair.set(x, raw);
+    }
+    // 한 명만 남으면 표기가 달라도 그 사람이다
+    const restN = parts.filter(n => ![...pair.values()].includes(n)), restX = p.artists.filter(x => !pair.has(x));
+    if (parts.length === p.artists.length && restN.length === 1 && restX.length === 1) pair.set(restX[0], restN[0]);
+    for (const [x, raw] of pair) {
+      const k = primaryKey(akey(raw));
+      if (out.has(k) || k in db.settings.artistKo) continue;
+      out.set(k, { key: k, ko: HANGUL.test(x.name) ? x.name : "", en: (list.get(k)?.names || [raw]).find(latin) || latin(en[x.id]) });
+    }
+  }
+  if (whole) for (const p of plans) for (const n of splitName((album(p.id) || {}).artist)) {
+    const k = primaryKey(akey(n));
+    if (!out.has(k) && !(k in db.settings.artistKo)) out.set(k, { key: k, ko: "", en: "" });
+  }
+  return [...out.values()];
+}
+function putNames(rows) {
+  for (const { key, ko, en } of rows) {
+    const k = primaryKey(key);
+    if (!db.settings.artistKo[k]) db.settings.artistKo[k] = ko;
+    if (en && !db.settings.artistEn[k]) db.settings.artistEn[k] = en;
+  }
+  dropArtIdx();
+}
 /* 앨범을 추가한 뒤 조용히 채운다. 실패하면 일괄 채우기에서 다시 하면 된다. */
 async function autoKo(id) {
   const a = album(id);
@@ -4991,19 +5047,30 @@ async function autoKo(id) {
   try {
     const d = await koFetch(a.appleId);
     if (!d || !album(id)) return;
+    const names = await artistNames([koPlan(album(id), d)]);
+    if (!album(id)) return;
     const p = koPlan(album(id), d);
     koApply(p);
     const ms = sameArtists([p]);
     for (const m of ms) joinArtists(m.from, m.into, m.intoName);
+    putNames(names);
     save(); render();
     if (ui.sheet && !/^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName)) renderSheet();
     if (ms.length) toast(`${ms[0].fromName} · ${ms[0].intoName} 같은 아티스트로 합쳤습니다`);
   } catch (e) { /* 앨범 추가는 이미 끝났다 */ }
 }
 function openKoFill() {
-  const todo = db.albums.filter(a => a.appleId && (!a.koDone || !albumTracks(a.id).some(t => t.appleId))).map(a => a.id);
-  let stop = false, plans = [], miss = [], bad = [];
-  el.dlgTitle.textContent = "국문 제목 일괄 채우기";
+  // 국문 이름을 모르는 아티스트는 앨범 한 장만 조회하면 된다
+  const seen = new Set(Object.keys(db.settings.artistKo)), key = (n) => primaryKey(akey(n));
+  const nameless = (a) => {
+    const ks = seen.has(key(a.artist)) ? [] : splitName(a.artist).map(key).filter(k => !seen.has(k));
+    ks.forEach(k => seen.add(k));
+    return ks.length > 0;
+  };
+  const withId = db.albums.filter(a => a.appleId);
+  const todo = [...withId.filter(a => !a.koDone), ...withId.filter(a => a.koDone)].filter(a => nameless(a) || !a.koDone).map(a => a.id);
+  let stop = false, plans = [], names = [], miss = [], bad = [];
+  el.dlgTitle.textContent = "국문 제목 · 이름 일괄 채우기";
   el.dlgBody.innerHTML = `
     <label class="field"><span>Worker 주소</span><input id="koUrl" value="${esc(db.settings.worker || "")}" placeholder="https://music-library-hub.….workers.dev" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
     <div class="rate-actions"><button class="btn primary" id="koGo" ${todo.length ? "" : "disabled"}>조회</button><span class="hint" id="koSt">${todo.length ? `앨범 ${todo.length}장` : "모든 앨범을 조회했습니다"}</span></div>
@@ -5035,6 +5102,7 @@ function openKoFill() {
       }
     };
     await Promise.all([work(), work(), work()]);
+    if (live() && plans.length) names = await artistNames(plans);
     if (!live()) return;
     delete go.dataset.run; go.disabled = false; go.textContent = "다시 조회";
     st.textContent = [`${plans.length}장 조회`, miss.length ? `애플 뮤직에 없음 ${miss.length}` : "", bad.length ? `실패 ${bad.length}` : ""].filter(Boolean).join(" · ") + (err && !plans.length ? ` · ${err}` : "");
@@ -5043,8 +5111,10 @@ function openKoFill() {
   function review() {
     const list = plans.filter(p => p.ko || p.tracks.length), nT = list.reduce((s, p) => s + p.tracks.length, 0), nA = list.filter(p => p.ko).length, nN = plans.reduce((s, p) => s + p.nums.length, 0);
     const ms = sameArtists(plans);
+    const kos = names.map(n => ({ ...n, now: nameMap()[n.key] || artistByKey(n.key)?.raw || n.en })).filter(n => n.ko && n.ko !== n.now);
     out.innerHTML = `
       ${ms.length ? `<h3 class="koh">같은 아티스트 합치기</h3>${ms.map((m, i) => `<label class="koc"><input type="checkbox" data-i="${i}" checked><span>${esc(m.fromName)} → ${esc(m.intoName)}</span></label>`).join("")}` : ""}
+      ${kos.length ? `<h3 class="koh">국문 이름 ${kos.length}</h3>${kos.map(n => `<label class="koc kon"><input type="checkbox" data-k="${esc(n.key)}" checked><span>${esc(n.now)} → ${esc(n.ko)}</span></label>`).join("")}` : ""}
       <h3 class="koh">국문 제목 · 앨범 ${nA} · 곡 ${nT}${nN ? ` · 애플 곡 번호 ${nN}` : ""}</h3>
       <div class="kolist">${list.map(p => `<div class="kog"><b>${esc(dispT(p.en))}${p.ko ? ` → ${esc(dispT(p.ko))}` : ""}</b>${p.tracks.map(t => `<div>${esc(t.en)}<span>${esc(t.ko)}</span></div>`).join("")}</div>`).join("") || `<p class="hint">새로 넣을 국문 제목이 없습니다</p>`}</div>
       ${miss.length ? `<details class="kom"><summary>애플 뮤직에 없는 앨범 ${miss.length}</summary>${miss.map(a => `<div>${esc(nameR(a))} · ${esc(dispT(a.title))}</div>`).join("")}</details>` : ""}
@@ -5052,10 +5122,12 @@ function openKoFill() {
     $("#koSave").onclick = () => {
       mark("국문 제목 채우기");
       plans.forEach(koApply);
-      $$(".koc input", out).forEach(c => { if (c.checked) { const m = ms[+c.dataset.i]; joinArtists(m.from, m.into, m.intoName); } });
+      const off = new Set($$(".kon input", out).filter(c => !c.checked).map(c => c.dataset.k));
+      $$(".koc:not(.kon) input", out).forEach(c => { if (c.checked) { const m = ms[+c.dataset.i]; joinArtists(m.from, m.into, m.intoName); } });
+      putNames(names.map(n => off.has(n.key) ? { ...n, ko: "" } : n));
       save(true); render(); if (ui.sheet) renderSheet();
       closeDlg();
-      toast(`앨범 ${nA}장, 곡 ${nT}곡에 국문 제목을 넣었습니다`);
+      toast(`국문 제목 ${nA + nT}개, 이름 ${kos.length - off.size}개를 넣었습니다`);
     };
   }
 }
