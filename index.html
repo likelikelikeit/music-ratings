@@ -35,6 +35,8 @@
 *{box-sizing:border-box}
 html,body{margin:0;padding:0}
 body.modal{overflow:hidden;position:relative}
+/* 창이 뜨면 스크롤 막대가 사라진다. 그 폭만큼 비워 두어 뒤 화면이 옆으로 밀리지 않게 한다 */
+body:is(.modal,.hallon){padding-right:var(--sbw,0px)}
 body{
   background:var(--bg); color:var(--text);
   font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","SF Pro Display","Pretendard","Apple SD Gothic Neo","Noto Sans KR",system-ui,sans-serif;
@@ -83,6 +85,8 @@ body.noglass .bar{background:var(--bg);box-shadow:none}
 .btn.del{color:#d70015}
 [data-theme="dark"] .btn.del{color:#ff453a}
 .savechip{font-size:12.5px;color:var(--text-3);white-space:nowrap;font-variant-numeric:tabular-nums}
+/* 저장 문구 길이가 바뀌어도 검색창과 추가 버튼이 밀리지 않게 자리를 잡아 둔다 */
+@media (min-width:1001px){.savechip{min-width:112px;text-align:right}}
 
 /* 뷰 전환 세그먼트 */
 .seg{display:inline-flex;background:var(--field);border-radius:10px;padding:2px;gap:2px}
@@ -165,7 +169,7 @@ body.noglass .csel-pop{background:var(--elev)}
 .empty p{margin:0 0 18px;font-size:14.5px}
 
 /* ============ 앨범 그리드 ============ */
-.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(158px,1fr));gap:22px 18px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(158px,1fr));gap:22px 18px;align-items:start}   /* 늘리면 사파리가 버튼 내용을 가운데로 맞춰 커버 높이가 어긋난다 */
 .card{text-align:left;width:100%;display:block}
 .art{position:relative;width:100%;aspect-ratio:1;border-radius:12px;overflow:hidden;background:var(--sunken);box-shadow:var(--sh-1);transition:transform .18s cubic-bezier(.2,.7,.3,1),box-shadow .18s}
 .card:hover .art{transform:translateY(-3px);box-shadow:var(--sh-2)}
@@ -1041,7 +1045,7 @@ body.noglass .pl-flow .wash{display:none}
 .pl-body{grid-template-columns:minmax(0,1fr) 16px;gap:10px;padding-bottom:130px}
 .pl-r{padding:0;height:52px}
 .pl-r .mini{width:40px;height:40px}
-.pl-map{height:calc(100vh - 230px);height:calc(100dvh - 230px)}
+.pl-map{height:calc(100vh - 230px);height:calc(100svh - 230px)}
 .pl-lp{grid-template-columns:minmax(0,1fr);justify-items:center;align-content:start;gap:14px;padding:0 18px 116px;height:auto;min-height:0}.pl-disc{--d:min(calc(100vw - 28px),40dvh)}.pl-info{width:100%}.pl-info h1{margin:4px 0;font-size:22px;-webkit-line-clamp:2}.pl-info .o{font-size:14.5px}
 .pl-sc{margin-top:8px;min-height:50px}.pl-sc .bigscore{font-size:40px}.pl-acts{margin-top:12px}
 .pl-fan{height:106px}.pl-fan>*{width:104px;height:104px}
@@ -2755,6 +2759,10 @@ function hubDeepLink() {
 }
 addEventListener("hashchange", hubDeepLink);
 
+/* 바탕 스크롤을 막기 전에 스크롤 막대 폭을 적어 둔다(겹쳐 뜨는 막대는 0) */
+function holdBar() {
+  if (!document.body.matches(".modal,.hallon")) document.body.style.setProperty("--sbw", innerWidth - document.documentElement.clientWidth + "px");
+}
 let inT = 0;
 function openSheet(kind, id) {
   if (hubSheetKinds.includes(kind)) history.replaceState(history.state, "", "#" + kind + "=" + encodeURIComponent(id));
@@ -2767,7 +2775,7 @@ function openSheet(kind, id) {
   if (!was) { el.sheet.classList.add("in"); clearTimeout(inT); inT = setTimeout(() => el.sheet.classList.remove("in"), 900); }
   ui.sheet = { kind, id, from };
   ui.tab = 0; ui.pop = null;
-  document.body.classList.add("modal");
+  holdBar(); document.body.classList.add("modal");
   el.sheet.classList.add("show");
   el.scrim.classList.add("show");
   renderSheet(true);
@@ -4271,7 +4279,7 @@ function openCompare() {
 }
 
 /* ==================== 추가 다이얼로그 ==================== */
-function openDlg() { document.body.classList.add("modal"); el.dlg.classList.add("show"); el.scrim.classList.add("show"); }
+function openDlg() { holdBar(); document.body.classList.add("modal"); el.dlg.classList.add("show"); el.scrim.classList.add("show"); }
 function closeDlg() {
   HubLinks.clearDialog();
   el.dlg.classList.remove("show");
@@ -5791,7 +5799,7 @@ const Hall = (() => {
   function show() {
     if (on) return;
     on = true; cur = -1; back = document.activeElement;
-    font(); document.body.classList.add("hallon"); root.classList.add("show");
+    font(); holdBar(); document.body.classList.add("hallon"); root.classList.add("show");
     $$(".bar,#wrap,.tabbar").forEach(n => n.inert = true);
     draw(); root.focus({ preventScroll: true });
   }
@@ -6750,25 +6758,45 @@ const Pl = (() => {
     refresh = () => { build(); recount(); }; build();
   }
 
-  /* 목록: 곡 탭과 같은 줄. 보이는 줄만 그린다 */
+  /* 목록: 곡 탭과 같은 줄. 보이는 줄만 그린다.
+     스크롤할 때 있던 줄은 그대로 두고 들어오고 나가는 줄만 바꾼다. 통째로 다시 만들면 커버와 줄 배경이 깜빡이고 누르던 줄이 사라진다. */
   function list(box) {
     const H = 52, plays = sort === "plays";
     box.innerHTML = `<div class="pw"><div class="thead"><span class="h-idx"></span><span>곡</span><span class="h-sub">앨범</span><span class="h-dur" style="text-align:right">${plays ? "재생" : "길이"}</span><span style="text-align:center">점수</span></div><div class="pl-body"><div class="pl-ls"></div><div class="pl-map" aria-hidden="true"><canvas></canvas><i></i></div></div></div>`;
     const ls = $(".pl-ls", box), map = $(".pl-map", box), cv = $("canvas", map);
     let l = [], raf = 0, q = null, seen = "";
-    const row = (x, i) => `<div class="lrow pl-r ${st(x)}" style="top:${i * H}px" data-i="${x.i}"><span class="idx">${N(x.i + 1)}</span><span class="main"><button class="mini" aria-label="${esc(xA(x))} 앨범">${art(x.g, 120)}</button><span style="min-width:0"><span class="tt" role="button" tabindex="0" style="display:block">${esc(xT(x))}</span><span class="sub2">${esc(xR(x))} · ${esc(xA(x))}</span></span></span><span class="sub"><b>${esc(xR(x))}</b> · ${esc(xA(x))}</span><span class="dur">${plays ? N(x.r[5]) + "회" : dur(x.r[3] * 1000)}</span><span style="text-align:center">${x.t ? scoreHTML(x.t.rating) : plus(x.g, adding.has(x.k))}</span></div>`;
+    const rows = new Map();   // 줄 번호 → { n: 요소, h: 만들 때의 내용 }
+    const row = (x, i) => `<div class="lrow pl-r ${st(x)}" style="top:${i * H}px" data-i="${x.i}"><span class="idx">${N(x.i + 1)}</span><span class="main"><button class="mini" aria-label="${esc(xA(x))} 앨범">${art(x.g, 120).replace(' loading="lazy"', "")}</button><span style="min-width:0"><span class="tt" role="button" tabindex="0" style="display:block">${esc(xT(x))}</span><span class="sub2">${esc(xR(x))} · ${esc(xA(x))}</span></span></span><span class="sub"><b>${esc(xR(x))}</b> · ${esc(xA(x))}</span><span class="dur">${plays ? N(x.r[5]) + "회" : dur(x.r[3] * 1000)}</span><span style="text-align:center">${x.t ? scoreHTML(x.t.rating) : plus(x.g, adding.has(x.k))}</span></div>`;
     const y0 = () => ls.getBoundingClientRect().top - 84;
     const paint = (force) => {
       raf = 0;
-      const y = -y0(), a = Math.max(0, Math.floor(y / H) - 8), b = Math.min(l.length, Math.ceil((y + innerHeight) / H) + 8), h = map.clientHeight, all = Math.max(1, l.length * H), m = $("i", map), k = Math.max(12, h * innerHeight / all);
+      const y = -y0(), a = Math.max(0, Math.floor(y / H) - 14), b = Math.min(l.length, Math.ceil((y + innerHeight) / H) + 14), h = map.clientHeight, all = Math.max(1, l.length * H), m = $("i", map), k = Math.max(12, h * innerHeight / all);
       m.style.height = k + "px"; m.style.top = Math.max(0, Math.min(h - k, y / all * h)) + "px";
       if (force !== true && seen === a + "-" + b) return;
       seen = a + "-" + b;
-      ls.innerHTML = l.length ? l.slice(a, b).map((x, i) => row(x, a + i)).join("") : NONE;
-      $$(".score", ls).forEach(sc => {
-        const x = R[sc.closest(".pl-r").dataset.i], set = (v) => { rateTrack(x.t, v); paintScore(sc, v); recount(); };
+      if (!l.length) { rows.clear(); ls.innerHTML = NONE; return; }
+      if (!rows.size) ls.replaceChildren();
+      // 점수를 입력하거나 끄는 줄은 화면 밖으로 나가도 끝날 때까지 둔다
+      for (const [i, o] of rows) if (i >= l.length || ((i < a || i >= b) && !$("input,.dragging", o.n))) { o.n.remove(); rows.delete(i); }
+      for (let i = a; i < b; i++) {
+        const o = rows.get(i);
+        if (o && force !== true) continue;
+        const h = row(l[i], i);
+        if (o && o.h === h) continue;
+        const t = document.createElement("template"); t.innerHTML = h;
+        const n = t.content.firstChild;
+        if (o) {
+          // 내용만 바뀐 줄은 옛 커버 이미지를 옮겨 써서 깜빡이지 않게 한다
+          const was = $(".mini img", o.n), im = $(".mini img", n);
+          if (was && im && was.getAttribute("src") === im.getAttribute("src")) im.replaceWith(was);
+          o.n.replaceWith(n);
+        } else ls.append(n);
+        rows.set(i, { n, h });
+        const sc = $(".score", n), x = l[i];
+        if (!sc) continue;
+        const set = (v) => { rateTrack(x.t, v); paintScore(sc, v); recount(); };
         bindScore(sc, () => x.t.rating, set, { tap: () => inlineNumber(sc, () => x.t.rating, set) });
-      });
+      }
     };
     const chart = () => {
       const w = map.clientWidth, h = map.clientHeight, g = cv.getContext("2d"), dp = Math.min(3, devicePixelRatio || 1), css = getComputedStyle(document.documentElement);
