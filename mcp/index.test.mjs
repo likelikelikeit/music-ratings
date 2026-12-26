@@ -1,5 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {runInNewContext} from 'node:vm';
+import {call} from '../mcp-library/index.mjs';
 import worker, {prepare, koTitles} from './index.mjs';
 
 test('허브 음악 API의 인증, 기존 데이터, 별칭 및 Apple Music 역조회', async t => {
@@ -192,4 +195,100 @@ test('곡에는 앨범의 애플 번호와 순서를 함께 준다', async t => 
   const one = await get('one');
   assert.deepEqual([one.albumAppleId, one.disc, one.no], ['31', 2, 3]);
   assert.equal('albumAppleId' in await get('alone'), false);
+});
+
+test('사이트 이름 함수와 두 읽기 서버의 표시를 비교한다', async () => {
+  const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  const declarations = [
+    'function akey', 'const koOn', 'const CRED_RE', 'function splitName', 'function creditsOf',
+    'const pickKey', 'const nameOfKey', 'const CRED_SEP', 'function showName', 'const nameR',
+    'const aliasMap', 'const nameMap', 'function primaryKey', 'function artistList',
+  ].map(prefix => {
+    const start = html.indexOf('\n' + prefix + (prefix.startsWith('function') ? '(' : ' ='));
+    assert.notEqual(start, -1, prefix);
+    const end = prefix.startsWith('function') ? html.indexOf('\n}', start) + 2 : html.indexOf('\n', start + 1);
+    return html.slice(start, end);
+  }).join('\n');
+  const cases = [
+    ['국문', 'Glass Finch', {titleLang:'ko', artistKo:{'glass finch':'유리새'}, artistEn:{'glass finch':'Finch Glass'}}],
+    ['영문', 'Glass Finch', {titleLang:'en', artistKo:{'glass finch':'유리새'}, artistEn:{'glass finch':'Finch Glass'}}],
+    ['직접 선택', 'Glass Finch', {titleLang:'ko', artistPick:{'ko:glass finch':'유리날개'}, artistKo:{'glass finch':'유리새'}, artistName:{'glass finch':'수정새'}}],
+    ['묶음', 'Glass Finch', {alias:{'glass finch':'crystal bird'}, artistName:{'crystal bird':'수정새'}}],
+    ['빈 국문 이름', 'Glass Finch', {titleLang:'ko', artistKo:{'glass finch':''}, artistEn:{'glass finch':'Finch Glass'}, artistName:{'glass finch':'수정새'}}],
+    ['빈 국문 이름의 저장 표기', 'Glass Finch', {titleLang:'ko', artistKo:{'glass finch':''}, artistEn:{'glass finch':'Finch Glass'}}],
+    ['협업', 'A, B & C', {titleLang:'ko', artistKo:{a:'가', b:'나', c:'다'}}],
+    ['분리한 협업', 'A, B & C', {titleLang:'ko', doSplit:['a b c'], artistKo:{a:'가', b:'나'}}],
+    ['협업 전체 이름 우선', 'A, B & C', {titleLang:'ko', doSplit:['a b c'], artistPick:{'ko:a b c':'가나다단'}, artistKo:{a:'가'}}],
+  ];
+  for (const [label, artist, settings] of cases) {
+    const data = {
+      settings:{artistKo:{}, artistEn:{}, artistPick:{}, ...settings},
+      albums:[{id:'a1', title:'Thimble Sky', artist, rating:7}],
+      tracks:[{id:'t1', albumId:'a1', title:'Velvet Path', titleKo:'벨벳길', artist, rating:8}],
+      artists:[],
+    };
+    const site = runInNewContext(declarations + `
+      const album = id => db.albums.find(a => a.id === id);
+      const isNum = Number.isFinite;
+      const mean = a => a.reduce((sum, n) => sum + n, 0) / a.length;
+      const r1 = n => Math.round(n * 10) / 10;
+      ({album:nameR(db.albums[0]), track:nameR(db.tracks[0]), artists:artistList()})
+    `, {db:structuredClone(data)});
+    const {groups} = prepare(data);
+    const env = {MUSIC_FILE:'fixture.json', MUSIC_FILE_DATA:JSON.stringify(data)};
+    for (const [kind, id] of [['album', 'a1'], ['track', 't1']]) {
+      const item = groups[kind].get(id);
+      assert.equal(item.artistName ?? item.artist, site[kind], label);
+      assert.equal(Object.hasOwn(item, 'artistName'), item.artist !== site[kind], label);
+      assert.equal(item.artist, artist, label);
+      assert.equal(item.title, data[kind + 's'][0].title, label);
+      const [first] = (await call('get', {type:kind, id}, env)).split('\n');
+      assert.equal(first, kind === 'track' ? `Velvet Path — ${site.track} · 국문 벨벳길`
+        : `Thimble Sky — ${site.album}`, label);
+    }
+    for (const {key, name} of site.artists) {
+      const item = groups.artist.get(key);
+      assert.equal(item.artistName ?? item.title, name, label);
+      assert.equal(Object.hasOwn(item, 'artistName'), item.title !== name, label);
+      const detail = await call('get', {type:'artist', id:key}, env);
+      assert.equal(detail.split('\n')[0].split(' (표기:')[0], name, label);
+      assert.ok(detail.endsWith(`[artist:${key}]`), label);
+    }
+  }
+});
+
+test('허브는 모든 아티스트 표기로 검색하고 매칭 필드를 유지한다', async t => {
+  const key = 'glass finch';
+  const data = {
+    settings:{
+      titleLang:'ko', alias:{'crystal bird':key},
+      artistKo:{[key]:'유리새'}, artistEn:{[key]:'Finch Glass'}, artistName:{[key]:'수정새'},
+      artistPick:{[`ko:${key}`]:'유리날개', [`en:${key}`]:'Glass Wings'},
+    },
+    albums:[{id:'a1', title:'Thimble Sky', artist:'Glass Finch'}],
+    tracks:[{id:'t1', albumId:'a1', title:'Velvet Path', artist:'Crystal Bird'}],
+  };
+  t.mock.method(globalThis, 'fetch', async () => Response.json(data));
+  const env = {MCP_KEY:'k', GITHUB_TOKEN:'g', DATA_REPO:'test/artist-names'};
+  const get = async (path, params) => {
+    const response = await worker.fetch(new Request('https://music.example' + path + '?' + new URLSearchParams(params),
+      {headers:{authorization:'Bearer k'}}), env);
+    assert.equal(response.status, 200);
+    return response.json();
+  };
+  for (const name of ['Glass Finch', 'Crystal Bird', '유리새', 'Finch Glass', '수정새', '유리날개', 'Glass Wings']) {
+    const searched = await get('/api/records', {q:name});
+    const filtered = await get('/api/records', {artist:name});
+    assert.equal(filtered.artistKey, key, name);
+    for (const {items} of [searched, filtered]) {
+      assert.deepEqual(items.map(item => item.id), ['a1', 't1', key], name);
+      assert.ok(items.every(item => item.artistName === '유리날개'), name);
+    }
+  }
+  const {item:track} = await get('/api/records/track', {id:'t1'});
+  assert.deepEqual([track.artist, track.artistKey, track.artistKeys, track.title],
+    ['Crystal Bird', key, [key], 'Velvet Path']);
+  const {item:artist} = await get('/api/records/artist', {id:'crystal bird'});
+  assert.deepEqual([artist.id, artist.title, artist.artistName], ['crystal bird', '수정새', '유리날개']);
+  assert.equal((await get('/api/apple', {kind:'track', appleId:'999', title:'Velvet Path', artist:'Crystal Bird'})).item.id, 't1');
 });

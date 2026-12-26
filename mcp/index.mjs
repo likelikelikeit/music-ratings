@@ -1,7 +1,7 @@
+import { akey, artistKeyLookup, artistNames, CRED_RE, siteCredits } from '../artist-names.mjs';
+
 const kinds = ['album', 'track', 'artist'];
 const json = (data, status = 200) => Response.json(data, {status, headers: {'Cache-Control': 'no-store'}});
-const akey = name => String(name || '').toLowerCase().normalize('NFKC')
-  .replace(/^the\s+/, '').replace(/[·・,'"’”“`.\-_&()\[\]]/g, ' ').replace(/\s+/g, ' ').trim();
 const clip = value => String(value ?? '').trim().slice(0, 160);
 const updated = item => item.updatedAt || item.updated || item.ratedAt || item.added || null;
 const score = item => Number.isFinite(item.rating) ? item.rating : null;
@@ -67,16 +67,20 @@ async function authorize(request, env) {
 }
 
 export function prepare(data) {
-  const alias = data.settings?.alias ?? {}, names = data.settings?.artistName ?? {};
+  const settings = data.settings ?? {};
+  const alias = settings.alias ?? {}, names = settings.artistName ?? {};
   const primary = key => {
     for (let i = 0; i < 6 && Object.hasOwn(alias, key) && typeof alias[key] === 'string' && alias[key] !== key; i++) key = alias[key];
     return key;
   };
-  const split = new Set(array(data.settings?.doSplit));
+  const split = new Set(array(settings.doSplit));
+  const display = artistNames(settings, primary);
+  const aliases = Object.fromEntries(Object.keys(alias).map(key => [key, primary(key)]));
+  const groupedKeys = new Set(Object.values(aliases));
   function credits(name) {
     const raw = String(name ?? '');
     const parts = split.has(akey(raw))
-      ? raw.replace(/[()\[\]]/g, ' ').split(/\s*(?:,|&|×|✕)\s*|\s+(?:x|feat\.?|ft\.?|featuring|with)\s+/i) : [raw];
+      ? raw.replace(/[()\[\]]/g, ' ').split(CRED_RE) : [raw];
     return [...new Set(parts.map(akey).filter(Boolean).map(primary))];
   }
   const artists = new Map(), albums = new Map(), tracks = new Map();
@@ -84,6 +88,7 @@ export function prepare(data) {
     if (!item?.name) continue;
     const key = primary(item.key || akey(item.name));
     if (!key || !item.name) continue;
+    if (display.hasNames || groupedKeys.has(key)) display.add(key, item.name);
     const prev = artists.get(key);
     artists.set(key, {
       id: key, kind: 'artist', title: names[key] || prev?.title || item.name, artistKey: key, artistKeys: [key],
@@ -95,6 +100,7 @@ export function prepare(data) {
   }
   function record(item, kind, album) {
     const artist = item.artist || album?.artist || '';
+    const artistName = display.show(artist);
     const artistKeys = credits(artist);
     const cover = item.cover || item.coverUrl || album?.cover;
     for (const key of artistKeys) {
@@ -103,6 +109,7 @@ export function prepare(data) {
       else if (!artists.get(key).cover && cover) artists.get(key).cover = cover;
     }
     return {id:item.id, kind, title:clip(item.title), ...(item.titleKo ? {titleKo:clip(item.titleKo)} : {}), artist, artistKey:artistKeys[0] || '', artistKeys, rating:score(item),
+      ...(artistName !== artist ? {artistName} : {}),
       year:item.year || album?.year, genre:item.genre || album?.genre, review:clip(item.review || item.note),
       cover, appleId:cleanId(item.appleId), updatedAt:updated(item),
       // 곡에는 애플 번호가 거의 없다. 앨범 번호와 순서로 허브가 곡을 찾는다.
@@ -114,8 +121,23 @@ export function prepare(data) {
     for (const track of array(item.tracks)) if (track?.id && track.title) tracks.set(track.id, record(track, 'track', album));
   }
   for (const item of array(data.tracks)) if (item?.id && item.title) tracks.set(item.id, record(item, 'track', albums.get(item.albumId)));
-  return { groups:{album:albums, track:tracks, artist:artists}, primary,
-    aliases:Object.fromEntries(Object.keys(alias).map(key => [key, primary(key)])) };
+  // 사이트 artistList는 앨범, 곡 순서로 보고 대표 키의 마지막 저장 표기를 쓴다.
+  const rawNames = new Map();
+  for (const group of [albums, tracks]) for (const item of group.values()) {
+    for (const name of siteCredits(item.artist, split)) {
+      const raw = akey(name), key = primary(raw);
+      if (!raw) continue;
+      if (display.hasNames || groupedKeys.has(key)) display.add(key, name);
+      if (raw === key || !rawNames.has(key)) rawNames.set(key, name);
+    }
+  }
+  if (display.hasNames) for (const [key, item] of artists) {
+    const artistName = display.byKey(key, rawNames.get(key) || item.title);
+    if (artistName !== item.title) item.artistName = artistName;
+    display.add(key, artistName);
+  }
+  return { groups:{album:albums, track:tracks, artist:artists}, primary, spellings:display.spellings,
+    findArtistKey:artistKeyLookup(artists, primary, display.spellings), aliases };
 }
 
 let cache;
@@ -143,7 +165,7 @@ export default {
     const detail = /^\/api\/records\/(album|track|artist)$/.exec(url.pathname);
     if (!detail && !['/api/records', '/api/apple'].includes(url.pathname)) return json({error:'not_found'}, 404);
     try {
-      const {groups, primary, aliases} = await read(env, q.get('refresh') === '1');
+      const {groups, primary, aliases, spellings, findArtistKey} = await read(env, q.get('refresh') === '1');
       if (detail) {
         const id = q.get('id') || '', kind = detail[1];
         const item = groups[kind].get(kind === 'artist' ? primary(akey(id)) : id);
@@ -154,21 +176,24 @@ export default {
       const records = selected.flatMap(key => [...groups[key].values()]);
       const rawArtist = q.get('artist');
       const hasArtist = rawArtist !== null && rawArtist.trim() !== '';
-      const artist = primary(akey(rawArtist));
       if (url.pathname === '/api/apple') {
         if (!kinds.includes(kind) || !cleanId(q.get('appleId'))) return json({item:null});
         const exact = records.filter(item => item.appleId === q.get('appleId'));
         if (exact.length === 1) return json({item:exact[0]});
         const title = akey(q.get('title'));
+        const artist = primary(akey(rawArtist));
         const matches = records.filter(item => title && artist && (akey(item.title) === title || akey(item.titleKo) === title)
           && (item.artistKeys ?? [item.artistKey]).includes(artist));
         return json({item:matches.length === 1 ? matches[0] : null});
       }
+      const artist = findArtistKey(rawArtist);
       if (hasArtist && !artist) return json({artistKey:'', aliases, items:[]});
       const query = String(q.get('q') ?? '').normalize('NFKC').toLowerCase().trim();
       const limit = Math.max(1, Math.min(80, Number(q.get('limit')) || 40));
       const matching = records.filter(item => (!artist || (item.artistKeys ?? [item.artistKey]).includes(artist))
-        && (!query || [item.title, item.titleKo, item.artist, item.genre].some(value => String(value ?? '').normalize('NFKC').toLowerCase().includes(query))));
+        && (!query || [item.title, item.titleKo, item.artist, item.genre, item.artistName,
+          ...spellings(primary(akey(item.artist))),
+          ...item.artistKeys.flatMap(key => [...spellings(key)])].some(value => String(value ?? '').normalize('NFKC').toLowerCase().includes(query))));
       if (artist) {
         matching.sort((a, b) => (b.rating ?? -1) - (a.rating ?? -1));
         const items = selected.flatMap(type => matching.filter(item => item.kind === type).slice(0, 8));
