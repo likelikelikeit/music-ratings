@@ -1946,6 +1946,7 @@ function bindScore(node, get, set, opts) {
   node.addEventListener("pointerup", end);
   node.addEventListener("pointercancel", end);
   node.addEventListener("keydown", (e) => {
+    if (e.target.tagName === "INPUT") return; // 숫자를 입력하는 동안의 지우기, 화살표, Enter는 입력 칸의 것이다
     const cur = isNum(get()) ? get() : 5;
     let v = null;
     if (e.key === "ArrowRight" || e.key === "ArrowUp") v = clamp(r1(cur + (e.shiftKey ? 1 : 0.1)));
