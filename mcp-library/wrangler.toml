@@ -1,0 +1,14 @@
+name = "music-library-mcp"
+main = "index.mjs"
+compatibility_date = "2026-09-19"
+compatibility_flags = ["nodejs_compat"]
+
+[vars]
+MUSIC_REPO = "likelikelikeit/music-data"
+MUSIC_PATH = "data.json"
+MUSIC_BRANCH = "main"
+
+# SseSession은 이미 배포된 Durable Object이므로 마이그레이션을 추가하지 않는다.
+[[durable_objects.bindings]]
+name = "SSE_SESSIONS"
+class_name = "SseSession"
