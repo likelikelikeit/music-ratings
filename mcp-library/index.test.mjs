@@ -176,3 +176,32 @@ test("legacy SSE emits an endpoint and delivers RPC replies through the session"
   assert.equal((await post).status, 202);
   await reader.cancel();
 });
+
+test("아티스트 표기로 검색하고 모든 도구에서 사이트 표시 이름을 쓴다", async () => {
+  const env = fakeEnv({ ...seed, settings: {
+    ...seed.settings, titleLang: "ko",
+    artistKo: { "glass finch": "유리핀치" }, artistEn: { "glass finch": "Finch Glass" },
+    artistName: { "glass finch": "수정새" },
+    artistPick: { "ko:glass finch": "유리날개", "en:glass finch": "Glass Wings" }
+  } });
+  const query = "Glass Finch";
+  const result = await call("search", { query }, env);
+  const detail = await call("get", { type: "artist", id: query }, env);
+  const top = await call("top", { artist: query }, env);
+  const unrated = await call("unrated", { artist: query }, env);
+  for (const name of ["유리새", "유리핀치", "Finch Glass", "수정새", "유리날개", "Glass Wings"]) {
+    assert.equal(await call("search", { query: name }, env), result, name);
+    assert.equal(await call("get", { type: "artist", id: name }, env), detail, name);
+    assert.equal(await call("top", { artist: name }, env), top, name);
+    assert.equal(await call("unrated", { artist: name }, env), unrated, name);
+  }
+  const trackLine = /Paper Comet \[타이틀\] — 유리날개 & Felt Moth · Cloud Orchard \(2026\) · 국문 종이 혜성 · 과소평가  \[track:t\]/;
+  assert.match(result, trackLine);
+  assert.match(top, trackLine);
+  assert.match(await call("recent", {}, env), trackLine);
+  assert.match(unrated, /Thread Moon — 유리날개 · Cloud Orchard/);
+  assert.match(detail, /^유리날개 \(표기: Glass Finch \/ 유리새\)\n/);
+  for (const [tool, args] of [["search", { query }], ["top", { entity: "artist" }], ["stats", { dimension: "artist" }]]) {
+    assert.match(await call(tool, args, env), /유리날개[^\n]+\(표기: Glass Finch \/ 유리새\)  \[artist:glass finch\]/);
+  }
+});

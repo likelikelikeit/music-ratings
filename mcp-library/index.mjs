@@ -1,3 +1,5 @@
+import { akey, artistKeyLookup, artistNames, CRED_RE, siteCredits } from "../artist-names.mjs";
+
 const RUBRIC = `평가 기준
 - 객관적 평가에 주관적 평가가 혼합된 형태이다. 평점에는 곡의 질과 완성도에 대한 판단과 취향에 맞는 정도가 함께 반영된다. 음악이 뛰어나다고 평가(객관)하는 동시에 내 취향에는 다소 맞지 않는 편이라고 여길(주관) 수 있다.
 - 개인적인 팬심은 배제했으나, 일부 영향을 미칠 수 있다.
@@ -80,7 +82,6 @@ async function loadDB(force, env, ctx) {
   }
   return index(JSON.parse(raw));
 }
-const akey = (s) => String(s || "").toLowerCase().normalize("NFKC").replace(/^the\s+/, "").replace(/[·・,'"’”“`.\-_&()\[\]]/g, " ").replace(/\s+/g, " ").trim();
 const isNum = (v) => typeof v === "number" && !isNaN(v);
 const fmt = (n) => isNum(n) ? n.toFixed(1) : "–";
 const mean = (a) => a.length ? a.reduce((s, x) => s + x, 0) / a.length : null;
@@ -90,46 +91,38 @@ const sd = (a) => {
   return Math.sqrt(a.reduce((s, x) => s + (x - m) * (x - m), 0) / (a.length - 1));
 };
 const TIDY_TAIL = /\s*[-–—]\s*(EP|Single)\s*$/i;
-const CRED_RE = /\s*(?:,|&|×|✕)\s*|\s+(?:x|feat\.?|ft\.?|featuring|with)\s+/i;
-const CRED_SEP = new RegExp("(" + CRED_RE.source + ")", "i");
 function index(data) {
   const S = data.settings || {};
   const alias = S.alias || {};
-  const names = S.artistName || {};
-  const doSplit = S.doSplit || [];
+  const doSplit = new Set(Array.isArray(S.doSplit) ? S.doSplit : []);
   const tidy = S.tidy !== false;
   const primaryKey = (k) => {
     let g = 0;
     while (alias[k] && alias[k] !== k && g++ < 6) k = alias[k];
     return k;
   };
+  const names = artistNames(S, primaryKey);
   const creditsOf = (name, unique = false) => {
+    if (unique) return siteCredits(name, doSplit);
     const raw = String(name || "").trim();
     if (!raw) return [];
-    if (!doSplit.includes(akey(raw))) return [raw];
-    let parts = raw.replace(/[()\[\]]/g, " ").split(CRED_RE).map((x) => x.trim()).filter(Boolean);
-    if (unique) {
-      const seen = new Set();
-      parts = parts.filter((part) => {
-        const key = akey(part);
-        if (!key || seen.has(key)) return false;
-        seen.add(key);
-        return true;
-      });
-    }
+    if (!doSplit.has(akey(raw))) return [raw];
+    const parts = raw.replace(/[()\[\]]/g, " ").split(CRED_RE).map((x) => x.trim()).filter(Boolean);
     return parts.length > 1 ? parts : [raw];
   };
   const dispT = (t) => tidy ? String(t || "").replace(TIDY_TAIL, "").trim() || t : t;
-  const albums = (data.albums || []).map((a) => Object.assign({}, a, { disp: dispT(a.title), titleKo: a.titleKo ? dispT(a.titleKo) : "" }));
+  const albums = (data.albums || []).map((a) => Object.assign({}, a, { disp: dispT(a.title), titleKo: a.titleKo ? dispT(a.titleKo) : "", artistShown: names.show(a.artist) || a.artist }));
   const byId = new Map(albums.map((a) => [a.id, a]));
   const tracks = (data.tracks || []).map((t) => {
     const alb = t.albumId ? byId.get(t.albumId) : null;
+    const artist = t.artist || (alb ? alb.artist : "");
     return Object.assign({}, t, {
       albumTitle: alb ? alb.disp : t.album || "싱글",
       albumYear: alb ? alb.year || "" : "",
       albumDate: alb ? alb.date || "" : "",
       genre: alb ? alb.genre || "" : "",
-      artist: t.artist || (alb ? alb.artist : ""),
+      artist,
+      artistShown: names.show(artist) || artist,
       isTitle: !!(alb && alb.titleTrackId === t.id)
     });
   });
@@ -141,6 +134,7 @@ function index(data) {
     if (!amap.has(k)) amap.set(k, { key: k, names: new Set(), albums: [], tracks: [] });
     const e = amap.get(k);
     e.names.add(name);
+    if (raw === k) e.raw = name;
     return e;
   };
   for (const a of albums) for (const n of creditsOf(a.artist)) {
@@ -156,9 +150,12 @@ function index(data) {
     const tr = e.tracks.map((t) => t.rating).filter(isNum);
     const saved = (data.artists || []).find((x) => x.key === e.key);
     const all = [...e.names];
+    const raw = all.find((n) => akey(n) === e.key) || all[0] || e.key;
+    const name = names.hasNames ? names.byKey(e.key, e.raw || raw) : raw;
     return {
       key: e.key,
-      name: names[e.key] || all.find((n) => akey(n) === e.key) || all[0] || e.key,
+      name,
+      spellingTail: names.hasNames && all.some((n) => n !== name) ? ` (표기: ${all.join(" / ")})` : "",
       names: all,
       albums: e.albums,
       tracks: e.tracks,
@@ -170,19 +167,24 @@ function index(data) {
       note: saved ? saved.note : ""
     };
   });
-  const artistOf = (name) => {
-    const k = primaryKey(akey(name));
-    return artists.find((a) => a.key === k) || null;
-  };
+  const artistByKey = new Map(artists.map((a) => [a.key, a]));
+  const artistOf = (name) => artistByKey.get(primaryKey(akey(name))) || null;
+  for (const a of artists) for (const n of [a.name, ...a.names]) names.add(a.key, n);
+  const lookup = artistKeyLookup(artistByKey, primaryKey, names.spellings);
+  const findArtist = (name) => artistByKey.get(lookup(name));
+  const creditSpellings = (item) => [...new Set([item.artist, ...creditsOf(item.artist)])]
+    .flatMap((n) => [...names.spellings(primaryKey(akey(n)))]);
   for (const a of albums) {
     const cred = creditsOf(a.artist).map((n) => artistOf(n)).filter(Boolean);
     a._hay = [a.title, a.titleKo, a.disp, a.artist, ...cred.flatMap((c) => [c.name, ...c.names]), a.genre, a.year, a.date].join(" ").toLowerCase();
+    a._artistSpellings = [a.artistShown, ...creditSpellings(a)];
   }
   for (const t of tracks) {
     const cred = creditsOf(t.artist).map((n) => artistOf(n)).filter(Boolean);
     t._hay = [t.title, t.titleKo, t.artist, t.albumTitle, (byId.get(t.albumId) || {}).titleKo, ...cred.flatMap((c) => [c.name, ...c.names])].join(" ").toLowerCase();
+    t._artistSpellings = [t.artistShown, ...creditSpellings(t)];
   }
-  return { raw: data, albums, tracks, artists, byId, artistOf, creditsOf, primaryKey, dispT };
+  return { raw: data, albums, tracks, artists, byId, artistOf, findArtist, creditsOf, primaryKey, dispT, names };
 }
 const pad = (n, w) => String(n).padStart(w, " ");
 const koTail = (x) => x.titleKo ? ` · 국문 ${x.titleKo}` : "";
@@ -192,16 +194,16 @@ const hasFlag = (item, flag) => array(item.flags).includes(flag);
 const flagTail = (item) => [...FLAGS].filter(([flag]) => hasFlag(item, flag))
   .map(([, label]) => ` · ${label}`).join("");
 function lineTrack(t, i) {
-  const bits = [t.artist, t.albumTitle].filter(Boolean).join(" · ");
+  const bits = [t.artistShown, t.albumTitle].filter(Boolean).join(" · ");
   const yr = t.albumYear ? ` (${t.albumYear})` : "";
   return `${i != null ? pad(i, 3) + ". " : ""}${fmt(t.rating).padStart(4)}  ${t.title}${t.isTitle ? " [타이틀]" : ""} — ${bits}${yr}${koTail(t)}${flagTail(t)}  [track:${t.id}]`;
 }
 function lineAlbum(a, i) {
   const when = a.date || a.year || "";
-  return `${i != null ? pad(i, 3) + ". " : ""}${fmt(a.rating).padStart(4)}  ${a.disp} — ${a.artist}${when ? ` (${when})` : ""}${koTail(a)}${flagTail(a)}  [album:${a.id}]`;
+  return `${i != null ? pad(i, 3) + ". " : ""}${fmt(a.rating).padStart(4)}  ${a.disp} — ${a.artistShown}${when ? ` (${when})` : ""}${koTail(a)}${flagTail(a)}  [album:${a.id}]`;
 }
 function lineArtist(a, i, score, extra) {
-  return `${i != null ? pad(i, 3) + ". " : ""}${fmt(score).padStart(4)}  ${a.name}  (앨범 ${a.albums.length} · 평가곡 ${a.nRatedTracks})${extra || ""}  [artist:${a.key}]`;
+  return `${i != null ? pad(i, 3) + ". " : ""}${fmt(score).padStart(4)}  ${a.name}  (앨범 ${a.albums.length} · 평가곡 ${a.nRatedTracks})${extra || ""}${a.spellingTail}  [artist:${a.key}]`;
 }
 const head = (total, offset, shown) => `전체 ${total}개 중 ${offset + 1}–${offset + shown}위
 `;
@@ -232,17 +234,10 @@ function albumScore(album, tracks) {
 function honorNames(db) {
   const settings = db.raw.settings || {};
   const ko = settings.titleLang === "ko";
-  const nameOfKey = (key) => settings.artistPick?.[`${ko ? "ko" : "en"}:${key}`] ||
-    (ko ? settings.artistKo : settings.artistEn)?.[key] || settings.artistName?.[key];
-  const artist = (name) => {
-    const raw = String(name || "");
-    return nameOfKey(db.primaryKey(akey(raw))) ||
-      raw.split(CRED_SEP).map((part, i) => i % 2 ? part : nameOfKey(db.primaryKey(akey(part))) || part).join("");
-  };
   const title = (item) => ((ko && item.titleKo) || item.title).replace(/&#(\d{2,6});/g, (_, n) => String.fromCodePoint(+n));
   return {
-    artist,
-    artistByKey: (key, raw) => nameOfKey(key) || artist(raw),
+    artist: db.names.show,
+    artistByKey: db.names.byKey,
     title,
     album: (item) => db.dispT(title(item)),
     snapshot: (snap) => (ko && snap.titleKo) || snap.title
@@ -447,6 +442,10 @@ const TOOLS = [
     openWorldHint: false
   }
 }));
+function includesSpelling(values, q) {
+  for (const name of values) if (String(name || "").toLowerCase().includes(q)) return true;
+  return false;
+}
 const clampN = (v, d, max) => Math.max(1, Math.min(max, Number(v) || d));
 async function call(name, args, env, ctx) {
   args = args || {};
@@ -463,15 +462,15 @@ async function call(name, args, env, ctx) {
     const lim = clampN(args.limit, 30, 500);
     const out = [];
     if (type === "all" || type === "artist") {
-      const hit = db.artists.filter((a) => [a.name, ...a.names, a.key].join(" ").toLowerCase().includes(q)).slice(0, lim);
+      const hit = db.artists.filter((a) => [a.name, ...a.names, a.key].join(" ").toLowerCase().includes(q) || includesSpelling(db.names.spellings(a.key), q)).slice(0, lim);
       if (hit.length) out.push("■ 아티스트\n" + hit.map((a, i) => lineArtist(a, null, a.own != null ? a.own : a.trkAvg)).join("\n"));
     }
     if (type === "all" || type === "album") {
-      const hit = db.albums.filter((a) => a._hay.includes(q)).sort((a, b) => (isNum(b.rating) ? b.rating : -1) - (isNum(a.rating) ? a.rating : -1)).slice(0, lim);
+      const hit = db.albums.filter((a) => a._hay.includes(q) || includesSpelling(a._artistSpellings, q)).sort((a, b) => (isNum(b.rating) ? b.rating : -1) - (isNum(a.rating) ? a.rating : -1)).slice(0, lim);
       if (hit.length) out.push("■ 앨범\n" + hit.map((a) => lineAlbum(a)).join("\n"));
     }
     if (type === "all" || type === "track") {
-      const hit = db.tracks.filter((t) => t._hay.includes(q)).sort((a, b) => (isNum(b.rating) ? b.rating : -1) - (isNum(a.rating) ? a.rating : -1)).slice(0, lim);
+      const hit = db.tracks.filter((t) => t._hay.includes(q) || includesSpelling(t._artistSpellings, q)).sort((a, b) => (isNum(b.rating) ? b.rating : -1) - (isNum(a.rating) ? a.rating : -1)).slice(0, lim);
       if (hit.length) out.push("■ 곡\n" + hit.map((t) => lineTrack(t)).join("\n"));
     }
     return out.length ? out.join("\n\n") : `"${args.query}" 에 해당하는 기록이 없습니다.`;
@@ -481,7 +480,7 @@ async function call(name, args, env, ctx) {
     const offset = Math.max(0, Number(args.offset) || 0);
     const lim = clampN(args.limit, 30, 500);
     const asc = !!args.ascending;
-    const wantArtist = args.artist ? db.artistOf(args.artist) : null;
+    const wantArtist = args.artist ? db.findArtist(args.artist) : null;
     if (args.artist && !wantArtist) return `"${args.artist}" 아티스트를 찾지 못했습니다.`;
     if (entity === "artist") {
       const minR = Number(args.min_rated) >= 0 ? Number(args.min_rated) : 3;
@@ -530,7 +529,7 @@ async function call(name, args, env, ctx) {
       const ts = db.tracks.filter((t) => t.albumId === a.id).sort((x, y) => x.disc - y.disc || x.no - y.no);
       const rated = ts.map((t) => t.rating).filter(isNum);
       return [
-        `${a.disp} — ${a.artist}${koTail(a)}`,
+        `${a.disp} — ${a.artistShown}${koTail(a)}`,
         `발매 ${a.date || a.year || "–"} · 장르 ${a.genre || "–"} · 앨범 점수 ${fmt(a.rating)}${flagTail(a)}`,
         ts.length ? `수록곡 ${ts.length}곡 · 평가 ${rated.length}곡 · 곡 평균 ${fmt(mean(rated))}` : "수록곡 없음",
         ...detailHonors(db, "album", a.id),
@@ -549,7 +548,7 @@ async function call(name, args, env, ctx) {
       const sib = art ? art.tracks.filter((x) => isNum(x.rating)).sort((a, b) => b.rating - a.rating) : [];
       const rank = sib.findIndex((x) => x.id === t.id);
       return [
-        `${t.title}${t.isTitle ? " [타이틀]" : ""} — ${t.artist}${koTail(t)}`,
+        `${t.title}${t.isTitle ? " [타이틀]" : ""} — ${t.artistShown}${koTail(t)}`,
         `앨범 ${t.albumTitle}${t.albumYear ? ` (${t.albumYear})` : ""} · 점수 ${fmt(t.rating)}${flagTail(t)}`,
         ...detailHonors(db, "track", t.id),
         t.review ? `메모: ${t.review}` : "",
@@ -558,12 +557,12 @@ async function call(name, args, env, ctx) {
         `[track:${t.id}]`
       ].filter(Boolean).join("\n");
     }
-    const a = db.artistOf(id) || db.artists.find((x) => x.key === akey(id));
+    const a = db.findArtist(id) || db.artists.find((x) => x.key === akey(id));
     if (!a) return "아티스트를 찾지 못했습니다.";
     const rated = a.tracks.filter((t) => isNum(t.rating)).sort((x, y) => y.rating - x.rating);
     const albs = a.albums.slice().sort((x, y) => String(y.date || y.year || "").localeCompare(String(x.date || x.year || "")));
     return [
-      `${a.name}${a.names.length > 1 ? ` (표기: ${a.names.join(" / ")})` : ""}`,
+      `${a.name}${a.spellingTail || (a.names.length > 1 ? ` (표기: ${a.names.join(" / ")})` : "")}`,
       `앨범 ${a.albums.length}장 · 곡 ${a.tracks.length}곡 · 평가 ${a.nRatedTracks}곡`,
       `곡 평균 ${fmt(a.trkAvg)} · 앨범 평균 ${fmt(a.albAvg)}${a.own != null ? ` · 직접 매긴 점수 ${fmt(a.own)}` : ""}`,
       ...detailHonors(db, "artist", a.key),
@@ -622,7 +621,7 @@ async function call(name, args, env, ctx) {
       return "장르별 앨범 평균\n" + rows.map((r) => `${fmt(r.avg).padStart(4)}  ${r.g} (${r.n}장)`).join("\n");
     }
     const rows = db.artists.filter((a) => a.nRatedTracks > 0).sort((a, b) => b.nRatedTracks - a.nRatedTracks).slice(0, lim);
-    return "아티스트별 기록량\n" + rows.map((a) => `${String(a.nRatedTracks).padStart(4)}곡  평균 ${fmt(a.trkAvg)}  ${a.name}  [artist:${a.key}]`).join("\n");
+    return "아티스트별 기록량\n" + rows.map((a) => `${String(a.nRatedTracks).padStart(4)}곡  평균 ${fmt(a.trkAvg)}  ${a.name}${a.spellingTail}  [artist:${a.key}]`).join("\n");
   }
   if (name === "recent") {
     const lim = clampN(args.limit, 30, 500);
@@ -646,7 +645,7 @@ async function call(name, args, env, ctx) {
     const lim = clampN(args.limit, 30, 500);
     let rows = db.tracks.filter((t) => !isNum(t.rating));
     if (args.artist) {
-      const a = db.artistOf(args.artist);
+      const a = db.findArtist(args.artist);
       if (!a) return `"${args.artist}" 아티스트를 찾지 못했습니다.`;
       const set = new Set(a.tracks.map((t) => t.id));
       rows = rows.filter((t) => set.has(t.id));
@@ -655,7 +654,7 @@ async function call(name, args, env, ctx) {
     const page = rows.slice(0, lim);
     if (!page.length) return "평가하지 않은 곡이 없습니다.";
     return `미평가 ${rows.length}곡 중 ${page.length}곡
-` + page.map((t) => `  ${t.title} — ${t.artist} · ${t.albumTitle}${koTail(t)}${flagTail(t)}  [track:${t.id}]`).join("\n");
+` + page.map((t) => `  ${t.title} — ${t.artistShown} · ${t.albumTitle}${koTail(t)}${flagTail(t)}  [track:${t.id}]`).join("\n");
   }
   throw new Error("알 수 없는 도구: " + name);
 }
