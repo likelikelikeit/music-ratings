@@ -8,7 +8,11 @@ MUSIC_REPO = "likelikelikeit/music-data"
 MUSIC_PATH = "data.json"
 MUSIC_BRANCH = "main"
 
-# SseSession은 이미 배포된 Durable Object이므로 마이그레이션을 추가하지 않는다.
 [[durable_objects.bindings]]
 name = "SSE_SESSIONS"
 class_name = "SseSession"
+
+# 이미 있는 저장소를 그대로 쓴다는 뜻이다. 지우거나 migrations로 바꾸면 배포가 거절된다.
+[exports.SseSession]
+type = "durable-object"
+storage = "sqlite"

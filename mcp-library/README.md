@@ -9,3 +9,5 @@
 Worker 시크릿은 Bearer 인증용 `MCP_KEY`, 비밀 경로용 `MCP_PATH`, GitHub 읽기용 `MUSIC_TOKEN`이다. Streamable HTTP는 `/mcp`, 기존 SSE는 `/sse`와 `/messages`를 쓴다.
 
 저장소 루트에서 `node --test mcp-library/index.test.mjs`로 가짜 데이터 시험을 실행한다.
+
+배포는 이 폴더에서 `npx wrangler deploy --keep-vars`. 다른 곳에 있던 옛 원본으로는 배포하지 않는다.
