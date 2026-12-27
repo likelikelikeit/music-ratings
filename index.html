@@ -80,6 +80,8 @@ body.noglass .bar{background:var(--bg);box-shadow:none}
 .btn.primary{background:var(--accent);color:#fff}
 .btn.primary:hover{filter:brightness(1.08)}
 .btn.icon{padding:6px 9px;display:inline-flex;align-items:center;justify-content:center}
+/* 손가락으로 누를 때는 보이는 크기는 그대로 두고 누르는 곳만 넓힌다 */
+@media (pointer:coarse){.btn,.seg button{position:relative}.btn::after,.seg button::after{content:"";position:absolute;inset:-6px -2px}}
 .btn.ghost{background:none}
 .btn.ghost:hover{background:var(--chip)}
 .btn.del{color:#d70015}
@@ -166,7 +168,7 @@ body.noglass .csel-pop{background:var(--elev)}
 .glass .toolbar .csel-btn:hover{background:var(--chip-h)}
 .empty{text-align:center;padding:14vh 20px;color:var(--text-2)}
 .empty h2{font-size:21px;font-weight:600;letter-spacing:-.03em;margin:0 0 8px;color:var(--text)}
-.empty p{margin:0 0 18px;font-size:14.5px}
+.empty p{margin:0 0 18px;font-size:14.5px;word-break:keep-all;text-wrap:balance}
 
 /* ============ 앨범 그리드 ============ */
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(158px,1fr));gap:22px 18px;align-items:start}   /* 늘리면 사파리가 버튼 내용을 가운데로 맞춰 커버 높이가 어긋난다 */
@@ -278,7 +280,7 @@ button.st-row[role=switch][aria-checked=true]::after{background:radial-gradient(
 .w-t .ttag{vertical-align:middle}
 .w-who{font-size:16px;margin-top:5px;font-weight:560}
 .w-who .wl{cursor:pointer}.w-who .wl:hover{text-decoration:underline}
-.w-fa{font-size:13.5px;color:var(--text-2);margin-top:5px}
+.w-fa{word-break:keep-all;font-size:13.5px;color:var(--text-2);margin-top:5px}
 .w-wash{position:absolute;inset:0;overflow:hidden;pointer-events:none}
 .w-wash img{width:100%;height:100%;object-fit:cover;filter:blur(50px) saturate(1.5);opacity:.5;transform:scale(1.7);display:block}
 .w-wash::after{content:"";position:absolute;inset:0;background:color-mix(in srgb,var(--elev) 30%,transparent)}
@@ -322,7 +324,7 @@ body.noglass .w-wash{display:none}
 .v-split>.sheet-body{display:grid;grid-template:minmax(0,1fr)/360px minmax(0,1fr);height:100%;padding:0}
 .v-split .w-l{position:relative;display:flex;flex-direction:column;min-height:0;padding:28px;border-right:.5px solid var(--sep)}
 .v-split .w-l>:not(.w-wash,.s-fill){position:relative}
-.v-split .w-cv{flex:0 1 auto;min-height:60px;align-self:center;width:auto;max-width:100%;border-radius:12px;box-shadow:0 14px 36px rgba(0,0,0,.24);margin-bottom:20px}
+.v-split .w-cv{flex:0 1 304px;min-height:60px;align-self:center;width:auto;max-width:100%;border-radius:12px;box-shadow:0 14px 36px rgba(0,0,0,.24);margin-bottom:20px}
 .v-split .w-rate{margin-top:auto;padding-top:14px;display:grid;gap:8px}
 .v-split .w-r{overflow-y:auto;overscroll-behavior:contain;padding:0 24px 26px;display:flex;flex-direction:column;gap:18px}
 .v-split .w-tools{position:sticky;top:0;margin:0 -24px -8px;padding:16px 24px 8px;background:color-mix(in srgb,var(--elev) 94%,transparent)}
@@ -674,6 +676,7 @@ body.noglass .tabbar button.on{background:none}
   .w-hd{padding:14px 16px 8px}
   .v-tabs .w-row{gap:14px}
   .v-tabs .w-cv{width:104px}
+  :is(.v-split,.v-tabs) .w-cv .ph{padding:8%;font-size:16px;overflow-wrap:anywhere}
   .v-tabs .bigscore{font-size:44px}
   .w-seg{padding:6px 14px 10px;flex-wrap:wrap}
   .w-seg .w-chips{margin:0}
@@ -727,7 +730,7 @@ body.noglass .tabbar button.on{background:none}
   .v-split .w-l{overflow-y:auto;padding:20px}
   .v-split .w-l>*{flex-shrink:0}
   .v-split .w-wash{display:none}
-  .v-split .w-cv{width:72px;margin-bottom:12px;align-self:flex-start}
+  .v-split .w-cv{flex:none;width:72px;margin-bottom:12px;align-self:flex-start}
 }
 @media (max-height:600px),(max-width:1000px){
   .w-bk{overflow-y:auto;overscroll-behavior:contain}
@@ -1006,7 +1009,7 @@ body.noglass .pl-a .bg{display:none}
 body.noglass .pl-flow .wash{display:none}
 .pl-fp{position:relative;padding:0 0 14px;color:var(--text-2);font-size:13.5px}
 .pl-fs{position:relative;width:100%;height:calc(var(--s)*1.24);flex:none;perspective:1100px;touch-action:pan-y;cursor:grab}
-.pl-fs div{position:absolute;left:50%;top:0;width:var(--s);height:var(--s);margin-left:calc(var(--s)/-2);border-radius:12px;transition:transform .42s cubic-bezier(.2,.8,.25,1)}
+.pl-fs>div{position:absolute;left:50%;top:0;width:var(--s);height:var(--s);margin-left:calc(var(--s)/-2);border-radius:12px;transition:transform .42s cubic-bezier(.2,.8,.25,1)}
 .pl-fs img,.pl-fs .ph{width:100%;height:100%;object-fit:cover;border-radius:inherit;display:flex;margin:0;box-shadow:0 18px 50px rgba(0,0,0,.32);-webkit-box-reflect:below 5px linear-gradient(transparent 76%,rgba(255,255,255,.18));user-select:none;-webkit-user-drag:none;pointer-events:none}
 .pl-fi{position:relative;width:100%;margin:auto 0;padding:0 20px 24px}
 .pl-fi h1{font-size:clamp(22px,2.6vw,31px);font-weight:730;letter-spacing:-.035em;margin:0 0 5px}.pl-fi p{font-size:15px;color:var(--text-2);margin:0}
@@ -3065,7 +3068,7 @@ function renderRecSheet() {
   const list = ts.length ? `<div class="tracks${ts.length > 5 ? " dbl" : ""}" id="tracks">${ts.map(t => rowHTML(t, x.id)).join("")}</div>`
     : (isA ? `<div class="rate-actions"><span class="hint">등록된 곡이 없습니다.</span><button class="btn" data-do="refetch">수록곡 가져오기</button></div>` : "");
   const load = `<div class="hint w-load" id="tHint" role="status"></div>`;
-  const memo = `<textarea class="review" id="recRev" aria-label="${isA ? "앨범 평" : "곡 메모"}" placeholder="${isA ? "이 앨범을 어떻게 들었는지 적어두세요." : "이 곡에 대해 남길 말"}">${esc(x.review)}</textarea>`;
+  const memo = `<textarea class="review" id="recRev" aria-label="${isA ? "앨범 평" : "곡 메모"}" placeholder="${isA ? "이 앨범을 어떻게 들었는지 적어 두세요." : "이 곡에 대해 남길 말"}">${esc(x.review)}</textarea>`;
   const tt = a && a.titleTrackId ? track(a.titleTrackId) : null;
   const info = a ? `<div class="w-info">${[["발매일", a.date ? fmtDate(a.date) : (a.year ? a.year + "년" : "")], isA && ["타이틀 곡", tt ? nameT(tt) : ""], ["장르", a.genre],
     isA && ["추가한 날", new Date(a.added).toLocaleDateString("ko-KR")]].filter(r => r && r[1]).map(r => `<span>${r[0]}<b>${esc(r[1])}</b></span>`).join("")}</div>` : "";
@@ -4695,11 +4698,11 @@ function manualHTML(a) {
     <label class="field"><span>국문 앨범명</span><input id="mTitleKo" value="${esc(a ? a.titleKo || "" : "")}"></label>
     <div class="two">
       <label class="field"><span>아티스트</span><input id="mArtist" value="${esc(a ? a.artist : "")}"></label>
-      <label class="field"><span>발매일</span><input id="mDate" value="${esc(a ? (a.date || a.year) : "")}" placeholder="2024-11-22 또는 2024"></label>
+      <label class="field"><span>발매일</span><input id="mDate" value="${esc(a ? (a.date || a.year) : "")}" placeholder="2024-11-22"></label>
     </div>
     <div class="two">
       <label class="field"><span>장르</span><input id="mGenre" value="${esc(a ? a.genre : "")}"></label>
-      <label class="field"><span>커버 이미지 주소</span><input id="mCover" value="${esc(a ? a.cover : "")}" placeholder="비워두면 자동 생성"></label>
+      <label class="field"><span>커버 이미지 주소</span><input id="mCover" value="${esc(a ? a.cover : "")}" placeholder="비워 두면 자동 생성"></label>
     </div>
     ${a ? "" : `<label class="field"><span>수록곡 — 한 줄에 한 곡</span><textarea id="mTracks" rows="5" placeholder="곡 제목을 줄바꿈으로 구분해서 넣으세요."></textarea></label>`}
     <div class="rate-actions" style="margin-top:6px">
