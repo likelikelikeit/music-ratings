@@ -651,7 +651,7 @@ async function call(name, args, env, ctx) {
     const page = items.slice(0, lim);
     if (!page.length) return "평가 시각이 기록된 항목이 없습니다.";
     return page.map((it) => {
-      const d = new Date(+it.at + 9 * 3600e3).toISOString().slice(0, 10);
+      const d = new Date(new Date(it.at).getTime() + 9 * 3600e3).toISOString().slice(0, 10);
       return `${d}  ${it.kind}  ` + (it.kind === "앨범" ? lineAlbum(it.x) : lineTrack(it.x));
     }).join("\n");
   }

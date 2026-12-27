@@ -1292,12 +1292,15 @@ let syncing = false, pushT = null, ghDirty = false, saveSeq = 0;
 function loadGH() {
   try {
     const c = JSON.parse(LS.get(GH_KEY) || "{}");
-    gh = Object.assign(gh, c);
+    gh = Object.assign(gh, c); keptPending = !!gh.pending;
   } catch (e) { /* 설정이 깨졌으면 기본값 */ }
 }
+let keptPending = false;
 function saveGH() {
-  // 기기에 남아 있는 옛 사본을 다음 시작 때 자동으로 올리지 않는다.
-  const stored = storageOK ? gh : { ...gh, sha: null, pending: false };
+  // 기기 저장에 실패하면 기기에는 옛 사본이 남는다. 다음 시작 때 그 사본을 최신으로 보지 않게 하고,
+  // 그 사본에 아직 못 올린 변경이 있었다면 그것만 기억해 둔다(그래야 받기 전에 묻는다).
+  if (storageOK) keptPending = gh.pending;
+  const stored = storageOK ? gh : { ...gh, sha: null, sentSha: null, pending: keptPending && gh.pending };
   const ok = LS.set(GH_KEY, JSON.stringify(stored));
   if (!ok) toast("동기화 상태를 기기에 저장하지 못했어요");
   return ok;
@@ -1349,8 +1352,18 @@ async function ghFetch(cfg = gh) {
   }
   return { sha: j.sha, data: JSON.parse(b64decode(content)) };
 }
+/* GitHub이 이 내용에 붙일 파일 번호 */
+async function blobSha(text) {
+  if (!globalThis.crypto?.subtle) return null;
+  const body = new TextEncoder().encode(text), head = new TextEncoder().encode(`blob ${body.length}\0`);
+  const all = new Uint8Array(head.length + body.length);
+  all.set(head); all.set(body, head.length);
+  return [...new Uint8Array(await crypto.subtle.digest("SHA-1", all))].map(b => b.toString(16).padStart(2, "0")).join("");
+}
 async function ghWrite(payload, message, sha, cfg = gh) {
-  const body = { message, content: b64encode(JSON.stringify(payload, null, cfg === gh ? 2 : 0)), branch: cfg.branch };
+  const text = JSON.stringify(payload, null, cfg === gh ? 2 : 0);
+  const body = { message, content: b64encode(text), branch: cfg.branch };
+  if (cfg === gh) { gh.sentSha = await blobSha(text); saveGH(); }
   if (sha) body.sha = sha;
   const r = await fetch(ghURL(cfg), { method: "PUT", signal: AbortSignal.timeout(60000), headers: Object.assign({ "Content-Type": "application/json" }, ghHead(cfg)), body: JSON.stringify(body) });
   if (r.status === 409 || r.status === 422) { const e = new Error("충돌"); e.conflict = true; throw e; }
@@ -1406,16 +1419,23 @@ function save(immediate) {
    덮어쓰기 전에 저장소를 먼저 읽어, 기록이 크게 줄어드는 업로드는 반드시 물어본다.
    (오래된 사본을 든 기기가 조용히 최신본을 밀어내는 사고를 막는다.) */
 /* 시각이 같아도 다른 기기에서 쓴 파일일 수 있다.
-   sentAt: 마지막으로 올리려 한 내용의 저장 시각. 올라갔는데 응답만 끊긴 내 변경을 알아본다. */
+   sentSha: 마지막으로 올리려 한 파일의 번호. 올라갔는데 응답만 끊긴 내 변경을 알아본다. */
 const sameConnection = cfg => ["repo", "branch", "path", "token"].every(k => gh[k] === cfg[k]);
-const isKnown = res => !!gh.sha && res.sha === gh.sha || !!gh.sentAt && res.data.updatedAt === gh.sentAt;
-/* GitHub은 저장 직후 잠깐 옛 파일을 돌려줄 때가 있다. 마지막으로 맞춘 것보다 오래된 답은 믿지 않는다. */
-const isStale = res => !!gh.sha && !!gh.baseAt && res.sha !== gh.sha && (res.data.updatedAt || 0) < gh.baseAt;
+const isKnown = res => !!res.sha && (res.sha === gh.sha || res.sha === gh.sentSha);
+/* GitHub은 저장 직후 잠깐 옛 파일을 돌려줄 때가 있다. 마지막으로 맞춘 것보다 오래된 답은 1분 동안 믿지 않는다.
+   그 뒤에도 같으면 다른 기기가 정말 바꾼 것이다(시계가 느린 기기 등). */
+let staleSeen = null;
+function isStale(res) {
+  if (!gh.sha || !gh.baseAt || isKnown(res) || (res.data.updatedAt || 0) >= gh.baseAt) return false;
+  if (staleSeen?.sha !== res.sha) staleSeen = { sha: res.sha, at: now() };
+  return now() - staleSeen.at < 60000;
+}
 function checkRemote(res) {
   if (res.missing) return;
   const d = res.data;
   if (+d?.version > 2) throw new Error("새 버전이라 동기화를 멈췄어요");
-  if (!res.sha || !d || !["albums", "tracks"].every(k => Array.isArray(d[k])))
+  // 1판은 곡이 앨범 안에 있어 tracks가 없다(normalize가 바꾼다).
+  if (!res.sha || !Array.isArray(d?.albums) || (+d.version >= 2 && !Array.isArray(d.tracks)))
     throw new Error("기록 파일 형식을 확인해 주세요");
 }
 function shrinkWarn(remote) {
@@ -1463,7 +1483,6 @@ async function push(previous, retry = false) {
     }
     if (!sameConnection(cfg)) throw new Error("연결이 바뀌었어요");
     const sentAt = db.updatedAt;
-    gh.sentAt = sentAt; saveGH();
     const sha = await ghWrite(db, `기록 갱신 · 앨범 ${db.albums.length} 곡 ${db.tracks.length}`, res.missing ? null : stale ? gh.sha : res.sha);
     if (!sameConnection(cfg)) throw new Error("연결이 바뀌었어요");
     ghDirty = saveSeq !== seq;
@@ -2251,7 +2270,7 @@ const fmtDate = (s) => {
 const sortKeyDate = (a) => a.date || (a.year ? a.year + "-00-00" : "");
 /* 기간 필터: 기준(발매/평가) × 연·월 */
 function localYMD(ms) {
-  return new Date(Number(ms) + 9 * 3600e3).toISOString().slice(0, 10);
+  return new Date(new Date(ms).getTime() + 9 * 3600e3).toISOString().slice(0, 10);   // 예전 기록에는 시각이 글자로 들어 있을 수 있다
 }
 const ym = (ms) => ms ? localYMD(ms).slice(0, 7) : "";
 function periodOf(x, basis, isAlbum) {
@@ -4655,12 +4674,13 @@ Radiohead OK Computer"></textarea>
 }
 function bindBulk() {
   const input = $("#bulkIn");
-  addState.changed = () => $("#bulkIn") === input && !!input.value.trim();
+  addState.changed = () => $("#bulkIn") === input && !!input.value.trim() && input.value !== addState.bulkDone;
   $("#bulkGo").onclick = runBulk;
 }
 async function runBulk() {
   const lines = ($("#bulkIn").value || "").split("\n").map(x => x.trim()).filter(Boolean);
   if (!lines.length) return;
+  const s = addState, given = $("#bulkIn").value;
   const go = $("#bulkGo"), hint = $("#bulkHint"), out = $("#bulkOut");
   go.disabled = true;
   out.innerHTML = lines.map((l, i) => `<div class="cmprow" style="align-items:center">
@@ -4706,6 +4726,7 @@ async function runBulk() {
   }
   go.disabled = false;
   render();
+  if (!failN) s.bulkDone = given;
   hint.textContent = `완료 — 추가 ${added} · 이미 있음 ${skip} · 실패 ${failN}`;
   toast(`앨범 ${added}장을 추가했습니다`);
 }
@@ -5020,18 +5041,19 @@ async function ingest(incoming, name) {
     return;
   }
   const inc = normalize(incoming);
-  // JSON의 고유 ID를 우선한다. CSV는 곡 ID가 없어 제목과 순서를 쓴다.
-  const csv = /\.csv$/i.test(name);
+  // 고유 ID를 먼저 본다. 없으면 이름으로 찾되, 이 파일에 따로 들어 있거나 이미 짝을 지은 것은 다른 기록이다.
   const albumIds = new Set((incoming.albums || []).map(a => a.id).filter(Boolean));
   const trackIds = new Set((incoming.tracks || []).map(t => t.id).filter(Boolean));
   const aKeyOf = (a) => akey(a.title) + "|" + a.artistKey;
   const byId = new Map(db.albums.map(a => [a.id, a]));
   const byName = new Map(db.albums.map(a => [aKeyOf(a), a]));
-  const idMap = new Map(), trkMap = new Map(), titles = [];
+  const idMap = new Map(), trkMap = new Map(), titles = [], matched = new Set();
   let addA = 0, updA = 0, addT = 0, updT = 0;
   for (const a of inc.albums) {
-    const hitA = byId.get(a.id) || ((csv || !albumIds.has(a.id)) && byName.get(aKeyOf(a)));
+    const named = byName.get(aKeyOf(a));
+    const hitA = byId.get(a.id) || (named && !albumIds.has(named.id) && !matched.has(named.id) && !(a.appleId && named.appleId && String(a.appleId) !== String(named.appleId)) && named);
     if (hitA) {
+      matched.add(hitA.id);
       idMap.set(a.id, hitA.id);
       if (isNum(a.rating)) { hitA.rating = a.rating; hitA.ratedAt = a.ratedAt || now(); }
       if (a.review) hitA.review = a.review;
@@ -5053,8 +5075,14 @@ async function ingest(incoming, name) {
   for (const t of inc.tracks) {
     const targetAlbum = t.albumId ? idMap.get(t.albumId) || t.albumId : null;
     const same = trkById.get(t.id), id = t.id;
-    const exist = (same && same.albumId === targetAlbum && same) || ((csv || !trackIds.has(t.id)) && db.tracks.find(x => x.albumId === targetAlbum && akey(x.title) === akey(t.title)
-      && (targetAlbum ? x.no === t.no && x.disc === t.disc : x.artistKey === t.artistKey)));
+    let exist = same && same.albumId === targetAlbum && same;
+    if (!exist) {
+      const near = db.tracks.filter(x => x.albumId === targetAlbum && akey(x.title) === akey(t.title) && !trackIds.has(x.id) && !matched.has(x.id)
+        && (targetAlbum || x.artistKey === t.artistKey));
+      // 한 앨범에 같은 제목이 여러 곡이면 순서로 고른다. CSV에는 디스크 번호가 없다.
+      exist = near.find(x => x.no === t.no && x.disc === t.disc) || near.find(x => x.no === t.no) || (near.length === 1 && near[0]);
+    }
+    if (exist) matched.add(exist.id);
     if (!exist && same) t.id = uid("t");
     trkMap.set(id, exist ? exist.id : t.id);
     if (exist) {
@@ -5489,7 +5517,7 @@ function openGHConfig() {
     if (syncing) return hint("동기화가 끝나면 다시 눌러 주세요");
     const cfg = readCfg();
     if (!cfg.repo || !cfg.token) return hint("저장소와 토큰을 모두 채워 주세요.");
-    Object.assign(gh, cfg, { sha: null, lastSync: 0, baseAt: 0, sentAt: 0, pending: gh.pending || !!(db.albums.length || db.tracks.length || db.artists.length || db.awards.length) });
+    Object.assign(gh, cfg, { sha: null, lastSync: 0, baseAt: 0, sentSha: null, pending: gh.pending || !!(db.albums.length || db.tracks.length || db.artists.length || db.awards.length) });
     saveGH();
     hint(`<span class="spin"></span> 동기화 중…`);
     await pull(false);
