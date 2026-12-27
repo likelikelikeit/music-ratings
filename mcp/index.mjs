@@ -2,7 +2,7 @@ import { akey, artistKeyLookup, artistNames, CRED_RE, siteCredits } from '../art
 
 const kinds = ['album', 'track', 'artist'];
 const json = (data, status = 200) => Response.json(data, {status, headers: {'Cache-Control': 'no-store'}});
-const clip = value => String(value ?? '').trim().slice(0, 160);
+const clip = value => String(value ?? '').trim().slice(0, 160).replace(/[\uD800-\uDBFF]$/, '');
 const updated = item => item.updatedAt || item.updated || item.ratedAt || item.added || null;
 const score = item => Number.isFinite(item.rating) ? item.rating : null;
 const array = value => Array.isArray(value) ? value : [];
@@ -37,7 +37,7 @@ async function korean(request, url) {
   try {
     // 앨범 번호가 한국 스토어에 없으면 미국 스토어의 한국어 페이지를 본다.
     for (const store of ['kr', 'us']) {
-      const page = await fetch(`https://music.apple.com/${store}/album/${id}?l=ko`, {headers:{'User-Agent':'Mozilla/5.0', 'Accept-Language':'ko-KR'},
+      const page = await fetch(`https://music.apple.com/${store}/album/${id}?l=ko`, {signal:AbortSignal.timeout(12000), headers:{'User-Agent':'Mozilla/5.0', 'Accept-Language':'ko-KR'},
         cf:{cacheEverything:true, cacheTtlByStatus:{'200-299':86400, '400-599':0}}});
       if (page.status === 404) continue;
       if (!page.ok) return reply({error:'apple_unavailable'}, 502);
@@ -147,10 +147,12 @@ async function read(env, refresh) {
   const branch = env.DATA_BRANCH || 'main', key = [repo,file,branch].join(':');
   if (!refresh && cache?.key === key && Date.now() - cache.at < 60_000) return cache.data;
   const url = `https://api.github.com/repos/${repo}/contents/${file.split('/').map(encodeURIComponent).join('/')}?ref=${encodeURIComponent(branch)}`;
-  const response = await fetch(url, {headers: {Authorization:'Bearer ' + env.GITHUB_TOKEN,
+  const response = await fetch(url, {signal:AbortSignal.timeout(15000), headers: {Authorization:'Bearer ' + env.GITHUB_TOKEN,
     Accept:'application/vnd.github.raw+json', 'User-Agent':'music-library-hub'}, redirect:'manual'});
   if (!response.ok) throw new Error(`GitHub HTTP ${response.status}`);
-  const data = prepare(await response.json());
+  const raw = await response.json();
+  if (!Array.isArray(raw?.albums) || !Array.isArray(raw.tracks)) throw new Error("음악 기록을 읽지 못했어요");
+  const data = prepare(raw);
   cache = {key, at:Date.now(), data};
   return data;
 }

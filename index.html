@@ -1292,11 +1292,18 @@ let syncing = false, pushT = null, ghDirty = false, saveSeq = 0;
 function loadGH() {
   try {
     const c = JSON.parse(LS.get(GH_KEY) || "{}");
-    gh = Object.assign(gh, c);
+    gh = Object.assign(gh, c); keptPending = !!gh.pending;
   } catch (e) { /* 설정이 깨졌으면 기본값 */ }
 }
+let keptPending = false;
 function saveGH() {
-  LS.set(GH_KEY, JSON.stringify(gh));
+  // 기기 저장에 실패하면 기기에는 옛 사본이 남는다. 다음 시작 때 그 사본을 최신으로 보지 않게 하고,
+  // 그 사본에 아직 못 올린 변경이 있었다면 그것만 기억해 둔다(그래야 받기 전에 묻는다).
+  if (storageOK) keptPending = gh.pending;
+  const stored = storageOK ? gh : { ...gh, sha: null, sentSha: null, pending: keptPending && gh.pending };
+  const ok = LS.set(GH_KEY, JSON.stringify(stored));
+  if (!ok) toast("동기화 상태를 기기에 저장하지 못했어요");
+  return ok;
 }
 const setSave = (t) => {
   el.savechip.textContent = t;
@@ -1309,6 +1316,8 @@ const setSave = (t) => {
 function statusText() {
   if (!ghOn()) return storageOK ? "이 브라우저에 저장됨" : "저장 안 됨";
   if (syncing) return "동기화 중…";
+  if (!storageOK) return "기기 저장 실패";
+  if (gh.pending) return "아직 올리지 못했어요";
   if (!gh.lastSync) return "연결됨 · 아직 동기화 안 함";
   return "동기화 " + new Date(gh.lastSync).toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" });
 }
@@ -1328,7 +1337,7 @@ function b64decode(b64) {
   return new TextDecoder().decode(bytes);
 }
 async function ghFetch(cfg = gh) {
-  const r = await fetch(`${ghURL(cfg)}?ref=${encodeURIComponent(cfg.branch)}&_=${Date.now()}`, { headers: ghHead(cfg), cache: "no-store" });
+  const r = await fetch(`${ghURL(cfg)}?ref=${encodeURIComponent(cfg.branch)}&_=${Date.now()}`, { headers: ghHead(cfg), signal: AbortSignal.timeout(60000), cache: "no-store" });
   if (r.status === 404) return { missing: true };
   if (r.status === 401) throw new Error("토큰이 거부됐습니다 (401)");
   if (r.status === 403) throw new Error("권한이 없거나 호출 한도를 넘었습니다 (403)");
@@ -1336,20 +1345,31 @@ async function ghFetch(cfg = gh) {
   const j = await r.json();
   let content = j.content;
   if (!content && j.sha) {
-    const br = await fetch(`https://api.github.com/repos/${cfg.repo}/git/blobs/${encodeURIComponent(j.sha)}`, { headers: ghHead(cfg), cache: "no-store" });
+    const br = await fetch(`https://api.github.com/repos/${cfg.repo}/git/blobs/${encodeURIComponent(j.sha)}`, { headers: ghHead(cfg), signal: AbortSignal.timeout(60000), cache: "no-store" });
     if (!br.ok) throw new Error("저장소 파일을 읽지 못했습니다 (" + br.status + ")");
     const bj = await br.json();
     content = bj.content;
   }
   return { sha: j.sha, data: JSON.parse(b64decode(content)) };
 }
+/* GitHub이 이 내용에 붙일 파일 번호 */
+async function blobSha(text) {
+  if (!globalThis.crypto?.subtle) return null;
+  const body = new TextEncoder().encode(text), head = new TextEncoder().encode(`blob ${body.length}\0`);
+  const all = new Uint8Array(head.length + body.length);
+  all.set(head); all.set(body, head.length);
+  return [...new Uint8Array(await crypto.subtle.digest("SHA-1", all))].map(b => b.toString(16).padStart(2, "0")).join("");
+}
 async function ghWrite(payload, message, sha, cfg = gh) {
-  const body = { message, content: b64encode(JSON.stringify(payload, null, cfg === gh ? 2 : 0)), branch: cfg.branch };
+  const text = JSON.stringify(payload, null, cfg === gh ? 2 : 0);
+  const body = { message, content: b64encode(text), branch: cfg.branch };
+  if (cfg === gh) { gh.sentSha = await blobSha(text); saveGH(); }
   if (sha) body.sha = sha;
-  const r = await fetch(ghURL(cfg), { method: "PUT", headers: Object.assign({ "Content-Type": "application/json" }, ghHead(cfg)), body: JSON.stringify(body) });
+  const r = await fetch(ghURL(cfg), { method: "PUT", signal: AbortSignal.timeout(60000), headers: Object.assign({ "Content-Type": "application/json" }, ghHead(cfg)), body: JSON.stringify(body) });
   if (r.status === 409 || r.status === 422) { const e = new Error("충돌"); e.conflict = true; throw e; }
   if (!r.ok) throw new Error("저장소에 쓰지 못했습니다 (" + r.status + ")");
   const j = await r.json();
+  if (!j.content?.sha) throw new Error("저장 결과를 확인하지 못했어요");
   return j.content.sha;
 }
 
@@ -1368,9 +1388,11 @@ async function loadAll() {
       } catch (e) { /* 없으면 다음 */ }
     }
   }
+  if (!local) { gh.pending = false; gh.sha = null; }
   if (local) db = local;
   storageOK = LS.set("music_probe", "1");
   LS.del("music_probe");
+  if (!gh.pending && gh.baseAt && db.updatedAt !== gh.baseAt) gh.sha = null;
   setSave(statusText());
   if (ghOn()) await pull(true);
   maybeSnapshot();
@@ -1378,22 +1400,17 @@ async function loadAll() {
 
 /* ---------- 저장 ---------- */
 function save(immediate) {
-  db.updatedAt = now();
+  db.updatedAt = Math.max(now(), (db.updatedAt || 0) + 1);
   sealUndo();
   saveSeq++;
   dropArtIdx();
-  dirty = true;
-  if (!LS.set(KEY, JSON.stringify(db))) {
-    storageOK = false;
-    setSave("저장 실패 · 내보내기로 백업하세요");
-    return;
-  }
-  dirty = false;
-  storageOK = true;
+  storageOK = LS.set(KEY, JSON.stringify(db));
+  dirty = !storageOK;
+  if (dirty && !ghOn()) { setSave("저장 실패, 내보내기로 백업해 주세요"); return; }
   if (!ghOn()) { setSave(statusText()); return; }
   ghDirty = true;
-  if (!gh.pending) { gh.pending = true; saveGH(); }   // 창을 닫았다 열어도 못 올린 변경이 있음을 안다
-  setSave("변경됨 · 곧 올림");
+  gh.pending = true; saveGH();   // 창을 닫았다 열어도 못 올린 변경이 있음을 안다
+  setSave(dirty ? "기기 저장 실패, 업로드 대기 중" : "변경됨 · 곧 올림");
   clearTimeout(pushT);
   if (immediate) push(); else pushT = setTimeout(push, 4000);
 }
@@ -1401,9 +1418,26 @@ function save(immediate) {
 /* ---------- 올리기 ----------
    덮어쓰기 전에 저장소를 먼저 읽어, 기록이 크게 줄어드는 업로드는 반드시 물어본다.
    (오래된 사본을 든 기기가 조용히 최신본을 밀어내는 사고를 막는다.) */
-/* baseAt: 마지막으로 맞춘 내용의 저장 시각. 저장소가 그 뒤에 바뀌었으면 다른 기기가 고친 것이다.
-   내 저장 시각이 더 늦다는 것만으로 덮으면, 그 변경이 묻지도 않고 사라진다. */
-const foreignChange = (res) => !(gh.sha && res.sha === gh.sha) && !!gh.baseAt && (res.data.updatedAt || 0) > gh.baseAt;
+/* 시각이 같아도 다른 기기에서 쓴 파일일 수 있다.
+   sentSha: 마지막으로 올리려 한 파일의 번호. 올라갔는데 응답만 끊긴 내 변경을 알아본다. */
+const sameConnection = cfg => ["repo", "branch", "path", "token"].every(k => gh[k] === cfg[k]);
+const isKnown = res => !!res.sha && (res.sha === gh.sha || res.sha === gh.sentSha);
+/* GitHub은 저장 직후 잠깐 옛 파일을 돌려줄 때가 있다. 마지막으로 맞춘 것보다 오래된 답은 1분 동안 믿지 않는다.
+   그 뒤에도 같으면 다른 기기가 정말 바꾼 것이다(시계가 느린 기기 등). */
+let staleSeen = null;
+function isStale(res) {
+  if (!gh.sha || !gh.baseAt || isKnown(res) || (res.data.updatedAt || 0) >= gh.baseAt) return false;
+  if (staleSeen?.sha !== res.sha) staleSeen = { sha: res.sha, at: now() };
+  return now() - staleSeen.at < 60000;
+}
+function checkRemote(res) {
+  if (res.missing) return;
+  const d = res.data;
+  if (+d?.version > 2) throw new Error("새 버전이라 동기화를 멈췄어요");
+  // 1판은 곡이 앨범 안에 있어 tracks가 없다(normalize가 바꾼다).
+  if (!res.sha || !Array.isArray(d?.albums) || (+d.version >= 2 && !Array.isArray(d.tracks)))
+    throw new Error("기록 파일 형식을 확인해 주세요");
+}
 function shrinkWarn(remote) {
   const rA = (remote.albums || []).length, rT = (remote.tracks || []).length;
   const lA = db.albums.length, lT = db.tracks.length;
@@ -1412,52 +1446,53 @@ function shrinkWarn(remote) {
   if (!lost) return null;
   return { rA, rT, lA, lT };
 }
-async function push(force) {
+async function push(previous, retry = false) {
   if (!ghOn() || syncing) return;
   clearTimeout(pushT);
   syncing = true;
   const seq = saveSeq;
   setSave("동기화 중…");
   try {
-    if (!force) {
-      const res = await ghFetch();
-      if (res && !res.missing) {
-        const foreign = foreignChange(res);
-        const w = shrinkWarn(res.data);
-        const remoteNewer = (res.data.updatedAt || 0) > (db.updatedAt || 0);
-        if (w || remoteNewer || foreign) {
-          syncing = false;
-          // 가려진 창에서는 확인 창이 뜨지 않고 취소로 끝나므로, 다시 열었을 때 묻는다.
-          // 묻기 전에는 저장소 sha를 받아 적지 않는다. 적으면 다음에 이미 맞춘 것으로 보고 묻지 않는다.
-          if (document.hidden) { setSave("확인 필요"); return; }
-          const when = res.data.updatedAt
-            ? new Date(res.data.updatedAt).toLocaleString("ko-KR", { month: "long", day: "numeric", hour: "2-digit", minute: "2-digit" })
-            : "알 수 없는 시각";
-          const msg = w
-            ? `잠깐 — 저장소에는 앨범 ${w.rA}장 · 곡 ${w.rT}곡이 있는데, 이 기기에는 앨범 ${w.lA}장 · 곡 ${w.lT}곡뿐입니다.\n` +
-              `그대로 올리면 저장소 기록이 줄어듭니다 (마지막 저장 ${when}).\n\n` +
-              `확인 = 저장소 내용을 받아옵니다 (권장)\n취소 = 이 기기 내용으로 저장소를 덮어씁니다`
-            : `다른 기기에서${remoteNewer ? " 더 최근에" : "도"} 수정했습니다 (${when}).\n\n` +
-              `확인 = 저장소 내용을 받아옵니다${remoteNewer ? " (권장)" : ""}\n취소 = 이 기기 내용으로 덮어씁니다\n\n` +
-              `고르지 않은 쪽의 최근 변경은 사라집니다. 이 기기 내용은 복구 지점에 남겨 둡니다.`;
-          await maybeSnapshot(true);
-          if (confirm(msg)) { adopt(res); return; }
-          gh.sha = res.sha;
-          return push(true);
+    const cfg = { ...gh };
+    const res = previous || await ghFetch(cfg);
+    if (!sameConnection(cfg)) throw new Error("연결이 바뀌었어요");
+    checkRemote(res);
+    const stale = !res.missing && !retry && isStale(res);   // 정말 바뀌었다면 아래 저장이 충돌로 끝나 다시 묻는다
+    if (!res.missing && !stale) {
+      const w = shrinkWarn(res.data);
+      const remoteNewer = (res.data.updatedAt || 0) > (db.updatedAt || 0);
+      if (w || !isKnown(res)) {
+        if (document.hidden) { syncing = false; setSave("확인 필요"); return; }
+        const when = res.data.updatedAt
+          ? new Date(res.data.updatedAt).toLocaleString("ko-KR", { month: "long", day: "numeric", hour: "2-digit", minute: "2-digit" })
+          : "알 수 없는 시각";
+        const msg = w
+          ? `잠깐 — 저장소에는 앨범 ${w.rA}장 · 곡 ${w.rT}곡이 있는데, 이 기기에는 앨범 ${w.lA}장 · 곡 ${w.lT}곡뿐입니다.\n` +
+            `그대로 올리면 저장소 기록이 줄어듭니다 (마지막 저장 ${when}).\n\n` +
+            `확인 = 저장소 내용을 받아옵니다 (권장)\n취소 = 덮어쓸지 다시 물어요`
+          : `다른 기기에서${remoteNewer ? " 더 최근에" : "도"} 수정했습니다 (${when}).\n\n` +
+            `확인 = 저장소 내용을 받아옵니다${remoteNewer ? " (권장)" : ""}\n취소 = 덮어쓸지 다시 물어요\n\n` +
+            `고르지 않은 쪽의 최근 변경은 사라집니다. 선택하기 전에 복구 지점 저장을 시도해요.`;
+        if (!await allowReplace()) { syncing = false; setSave("확인 필요"); return; }
+        if (document.hidden) { syncing = false; setSave("확인 필요"); return; }
+        if (confirm(msg)) { adopt(res); return; }
+        if (!confirm("저장소의 변경을 버리고 이 기기 내용으로 덮을까요?")) {
+          syncing = false; setSave("확인 필요"); return;
         }
-        gh.sha = res.sha;
       }
     }
+    if (!sameConnection(cfg)) throw new Error("연결이 바뀌었어요");
     const sentAt = db.updatedAt;
-    const sha = await ghWrite(db, `기록 갱신 · 앨범 ${db.albums.length} 곡 ${db.tracks.length}`, gh.sha);
-    if (saveSeq === seq) ghDirty = false;
+    const sha = await ghWrite(db, `기록 갱신 · 앨범 ${db.albums.length} 곡 ${db.tracks.length}`, res.missing ? null : stale ? gh.sha : res.sha);
+    if (!sameConnection(cfg)) throw new Error("연결이 바뀌었어요");
+    ghDirty = saveSeq !== seq;
+    if (!ghDirty) dirty = false;
     gh.sha = sha; gh.lastSync = now(); gh.baseAt = sentAt; gh.pending = ghDirty; saveGH();
   } catch (e) {
-    if (e.conflict && !force) {
+    if (e.conflict && !retry) {
+      await new Promise(r => setTimeout(r, 1500));
       syncing = false;
-      const ok = await resolveConflict();
-      if (ok === "push") return push(true);
-      return;
+      return push(undefined, true);
     }
     setSave("올리기 실패 · " + e.message);
     syncing = false;
@@ -1474,7 +1509,8 @@ function adopt(res) {
   db = normalize(res.data);
   sealUndo();
   dropArtIdx();
-  LS.set(KEY, JSON.stringify(db));
+  storageOK = LS.set(KEY, JSON.stringify(db));
+  dirty = false;
   gh.sha = res.sha; gh.lastSync = now(); gh.baseAt = res.data.updatedAt || 0; gh.pending = false; saveGH();
   ghDirty = false;
   syncing = false;
@@ -1491,85 +1527,45 @@ async function pull(quiet) {
   syncing = true;
   setSave("동기화 중…");
   try {
-    const res = await ghFetch();
-    if (res.missing) {
-      syncing = false;
-      await push();
-      return;
-    }
-    const foreign = foreignChange(res);
-    const remote = normalize(res.data);
+    const cfg = { ...gh };
+    const res = await ghFetch(cfg);
+    if (!sameConnection(cfg)) throw new Error("연결이 바뀌었어요");
+    checkRemote(res);
+    if (res.missing) { syncing = false; return push(res); }
     const rAt = res.data.updatedAt || 0, lAt = db.updatedAt || 0;
-    const empty = !db.albums.length && !db.tracks.length;
-    if (rAt > lAt || empty) {
-      // 이 기기에 못 올린 변경이 있으면 조용히 버리지 않고 push에서 어느 쪽을 남길지 묻는다.
-      if (!empty && gh.pending && foreign) { syncing = false; push(); return; }
-      gh.sha = res.sha; gh.baseAt = rAt; gh.pending = false;
-      if (!empty) await maybeSnapshot(true);
-      clearTimeout(pushT);
-      db = remote;
-      LS.set(KEY, JSON.stringify(db));
-      gh.lastSync = now(); saveGH();
-      ghDirty = false;
-      syncing = false;
-      applyTheme();
-      setSave(statusText());
-      render();
-      if (ui.sheet) renderSheet();
-      if (!quiet) toast("다른 기기의 기록을 불러왔습니다");
-      return;
+    if (!isKnown(res) && JSON.stringify(normalize(res.data)) === JSON.stringify(db)) {   // 토큰만 바꿔 다시 연결한 경우 등
+      gh.sha = res.sha; gh.baseAt = rAt; gh.pending = dirty;
     }
-    if (lAt <= rAt) { gh.sha = res.sha; gh.baseAt = rAt; gh.pending = false; }
+    if (gh.pending || dirty) { syncing = false; return push(res); }
+    if (isStale(res)) { syncing = false; setSave(statusText()); return; }
+    const empty = !db.albums.length && !db.tracks.length;
+    // 처음 연결한 사본은 어느 쪽에서 바뀌었는지 알 수 없다.
+    if (!gh.sha && !empty && lAt >= rAt && storageOK) {
+      syncing = false;
+      return push(res);
+    }
+    if (!isKnown(res) || empty || !storageOK) {
+      const seq = saveSeq;
+      if (!empty && await maybeSnapshot(true) === false) toast("복구 지점을 만들지 못했어요");
+      if (seq !== saveSeq) { syncing = false; return push(res); }
+      clearTimeout(pushT);
+      db = normalize(res.data);
+      storageOK = LS.set(KEY, JSON.stringify(db));
+      gh.sha = res.sha; gh.baseAt = rAt;
+      applyTheme(); render();
+      if (ui.sheet) renderSheet();
+      if (!quiet) toast("다른 기기의 기록을 받았어요");
+    }
     gh.lastSync = now(); saveGH();
     syncing = false;
+    if (gh.pending) return push();
     setSave(statusText());
-    if (lAt > rAt) {
-      const w = shrinkWarn(res.data);
-      if (w) {
-        setSave("확인 필요");
-        if (!quiet) toast(`저장소에 앨범 ${w.rA}장이 있는데 이 기기엔 ${w.lA}장뿐입니다`);
-        push(); // push 안에서 어느 쪽을 남길지 물어본다
-        return;
-      }
-      push();
-    } else if (!quiet) toast("이미 최신입니다");
-    return;
   } catch (e) {
     setSave("동기화 실패 · " + e.message);
     syncing = false;
     if (!quiet) toast(e.message);
   }
 }
-async function resolveConflict() {
-  let res;
-  try { res = await ghFetch(); } catch (e) { toast("충돌을 확인하지 못했습니다"); return null; }
-  if (res.missing) { gh.sha = null; return "push"; }
-  if (document.hidden) { setSave("확인 필요"); return null; }
-  gh.sha = res.sha;
-  const rAt = res.data.updatedAt || 0;
-  const when = rAt ? new Date(rAt).toLocaleString("ko-KR", { month: "long", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "알 수 없는 시각";
-  const keepMine = confirm(
-    `다른 기기에서 먼저 수정했습니다 (${when}).\n\n` +
-    `확인 = 지금 이 기기의 내용을 올리고 저쪽 변경을 덮어씁니다\n` +
-    `취소 = 저쪽 내용을 받아오고 이 기기의 최근 변경을 버립니다\n\n` +
-    `어느 쪽이든 되돌리기 전에 복구 지점을 만들어 둡니다.`);
-  await maybeSnapshot(true);
-  if (keepMine) return "push";
-  clearTimeout(pushT);
-  mark("원격 내용 받기");
-  db = normalize(res.data);
-  sealUndo();
-  LS.set(KEY, JSON.stringify(db));
-  gh.lastSync = now(); gh.baseAt = rAt; gh.pending = false; saveGH();
-  ghDirty = false;
-  applyTheme();
-  setSave(statusText());
-  render();
-  if (ui.sheet) renderSheet();
-  toast("다른 기기의 내용으로 맞췄습니다");
-  return null;
-}
-
 /* --- 복구 지점: 6시간에 한 번씩 3개까지 순환 --- */
 async function maybeSnapshot(force) {
   if (!db.albums.length && !db.tracks.length) return;
@@ -1578,12 +1574,17 @@ async function maybeSnapshot(force) {
     const last = meta.at.length ? Math.max(...meta.at.map(x => x.at || 0)) : 0;
     if (!force && now() - last < 6 * 3600 * 1000) return;
     const slot = meta.i % SNAP_KEYS.length;
-    if (!LS.set(SNAP_KEYS[slot], JSON.stringify({ at: now(), db }))) return;
+    if (!LS.set(SNAP_KEYS[slot], JSON.stringify({ at: now(), db }))) return false;
     meta.at = meta.at.filter(x => x.slot !== slot);
     meta.at.push({ slot, at: now(), albums: db.albums.length, tracks: db.tracks.length });
     meta.i = (meta.i + 1) % SNAP_KEYS.length;
-    LS.set("snap_meta", JSON.stringify(meta));
-  } catch (e) { /* 조용히 넘어간다 */ }
+    return LS.set("snap_meta", JSON.stringify(meta));
+  } catch (e) { return false; }
+}
+
+async function allowReplace() {
+  if (await maybeSnapshot(true) !== false) return true;
+  return confirm("복구 지점을 만들지 못했어요. 사본 없이 계속할까요?");
 }
 
 /* --- 되돌리기 ---
@@ -1656,6 +1657,7 @@ function undo() {
 }
 /* 같은 브라우저의 다른 탭이 저장하면 그 내용으로 맞춘다. 그대로 두면 이 탭의 옛 사본이 저장할 때 덮어쓴다. */
 function takeTab() {
+  if (dirty) return;
   let next;
   try { next = normalize(JSON.parse(LS.get(KEY))); } catch (e) { return; }
   if (sameVal(next, db)) return;
@@ -2172,7 +2174,7 @@ function jsonp(url) {
 async function apiGet(url) {
   let d = null;
   try {
-    const r = await fetch(url);
+    const r = await fetch(url, { signal: AbortSignal.timeout(15000) });
     if (r.ok) d = await r.json();
   } catch (e) { /* CORS면 JSONP로 */ }
   if (!d) d = await jsonp(url);
@@ -2268,8 +2270,7 @@ const fmtDate = (s) => {
 const sortKeyDate = (a) => a.date || (a.year ? a.year + "-00-00" : "");
 /* 기간 필터: 기준(발매/평가) × 연·월 */
 function localYMD(ms) {
-  const d = new Date(ms);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  return new Date(new Date(ms).getTime() + 9 * 3600e3).toISOString().slice(0, 10);   // 예전 기록에는 시각이 글자로 들어 있을 수 있다
 }
 const ym = (ms) => ms ? localYMD(ms).slice(0, 7) : "";
 function periodOf(x, basis, isAlbum) {
@@ -2411,7 +2412,7 @@ async function fetchTracks(appleId, country, hint) {
 let itunesBlocked = false;
 
 async function claudeJSON(prompt) {
-  const r = await fetch("https://api.anthropic.com/v1/messages", {
+  const r = await fetch("https://api.anthropic.com/v1/messages", { signal: AbortSignal.timeout(60000),
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -2513,7 +2514,7 @@ function render() {
   else renderStats();
   Hall.refresh();
 }
-const hit = (s, q) => String(s || "").toLowerCase().includes(q);
+const hit = (s, q) => String(s || "").normalize().toLowerCase().includes(q.normalize());
 
 /* ---------- 앨범 ---------- */
 /* rest를 주면 검색어에는 맞지만 필터에 가려진 것만 준다. 필터를 켠 줄 모르고 찾다가 없는 줄 알게 되는 일을 막는다. */
@@ -2759,7 +2760,7 @@ function hubDeepLink() {
     const view = {album:"albums", track:"tracks", artist:"artists"}[kind];
     if (ui.view !== view) { ui.view = view; window.scrollTo({top:0}); render(); }
     openSheet(kind, id);
-  } else if (!kind && ui.sheet && hubSheetKinds.includes(ui.sheet.kind)) closeSheet();
+  } else if (ui.sheet && hubSheetKinds.includes(ui.sheet.kind)) closeSheet();
 }
 addEventListener("hashchange", hubDeepLink);
 
@@ -3071,7 +3072,7 @@ function renderRecSheet() {
   const memo = `<textarea class="review" id="recRev" aria-label="${isA ? "앨범 평" : "곡 메모"}" placeholder="${isA ? "이 앨범을 어떻게 들었는지 적어 두세요." : "이 곡에 대해 남길 말"}">${esc(x.review)}</textarea>`;
   const tt = a && a.titleTrackId ? track(a.titleTrackId) : null;
   const info = a ? `<div class="w-info">${[["발매일", a.date ? fmtDate(a.date) : (a.year ? a.year + "년" : "")], isA && ["타이틀 곡", tt ? nameT(tt) : ""], ["장르", a.genre],
-    isA && ["추가한 날", new Date(a.added).toLocaleDateString("ko-KR")]].filter(r => r && r[1]).map(r => `<span>${r[0]}<b>${esc(r[1])}</b></span>`).join("")}</div>` : "";
+    isA && ["추가한 날", new Date(a.added).toLocaleDateString("ko-KR", { timeZone: "Asia/Seoul" })]].filter(r => r && r[1]).map(r => `<span>${r[0]}<b>${esc(r[1])}</b></span>`).join("")}</div>` : "";
 
   const he = isA ? hallEntry(x.id) : null;
   const back = a && !isA ? wIcon("back", "앨범으로", "data-do=\"album\"") : "", shut = wIcon("x", "닫기", "data-do=\"close\"");
@@ -3217,11 +3218,11 @@ function openTrackEdit(t) {
     <div class="rate-actions" style="margin-top:6px"><button class="btn primary" id="tSave">저장</button></div>`;
   $("#tSave").onclick = () => {
     const x = track(t.id);
-    if (!x) return closeDlg();
+    if (!x) return toast("곡이 사라졌어요. 쓰던 내용을 복사해 주세요");
     mark("곡 정보 수정");
-    x.title = $("#tName").value.trim() || x.title;
-    setKo(x, $("#tNameKo").value);
-    save(); render(); renderSheet(); closeDlg(); toast("저장했습니다");
+    if ($("#tName").value !== t.title) x.title = $("#tName").value.trim() || x.title;
+    if ($("#tNameKo").value !== (t.titleKo || "")) setKo(x, $("#tNameKo").value);
+    save(); render(); renderSheet(); closeDlg(); if (!dirty) toast("저장했어요");
   };
   openDlg();
 }
@@ -3648,14 +3649,14 @@ function renderStats() {
   }).filter(Boolean).sort((a, b) => b.s - a.s).slice(0, 6);
 
   // 최근 활동 (60일)
-  const day = 86400000, today = new Date().setHours(0, 0, 0, 0);
+  const day = 86400000, today = Date.parse(localYMD(now()));
   const act = new Array(60).fill(0);
   for (const t of db.tracks) if (t.ratedAt) {
-    const d = Math.floor((today - new Date(t.ratedAt).setHours(0, 0, 0, 0)) / day);
+    const d = Math.floor((today - Date.parse(localYMD(t.ratedAt))) / day);
     if (d >= 0 && d < 60) act[59 - d]++;
   }
   for (const a of db.albums) if (a.ratedAt) {
-    const d = Math.floor((today - new Date(a.ratedAt).setHours(0, 0, 0, 0)) / day);
+    const d = Math.floor((today - Date.parse(localYMD(a.ratedAt))) / day);
     if (d >= 0 && d < 60) act[59 - d]++;
   }
   const actMax = Math.max(...act, 1);
@@ -3795,7 +3796,7 @@ const PRESET_CATS = [
   { name: "올해의 아티스트", entity: "artist" }
 ];
 function awardYearsAvail() {
-  const set = new Set([...db.awards.map(a => a.year), String(new Date().getFullYear())]);
+  const set = new Set([...db.awards.map(a => a.year), localYMD(now()).slice(0, 4)]);
   for (const a of db.albums) {
     const y = (a.date || "").slice(0, 4) || String(a.year || "");
     if (y) set.add(y);
@@ -3957,7 +3958,7 @@ function renderAwards() {
   if (!ui.awardYear) {
     // 처음 열 때는 부문이 있는 가장 최근 시상식을 연다
     const last = db.awards.filter(a => a.cats.length).sort((a, b) => b.year.localeCompare(a.year) || PHASES.indexOf(phaseOf(b.phase)) - PHASES.indexOf(phaseOf(a.phase)))[0];
-    ui.awardYear = last ? last.year : String(new Date().getFullYear());
+    ui.awardYear = last ? last.year : localYMD(now()).slice(0, 4);
     if (last) ui.awardPhase = last.phase;
   }
   const y = ui.awardYear;
@@ -4285,6 +4286,9 @@ function openCompare() {
 /* ==================== 추가 다이얼로그 ==================== */
 function openDlg() { holdBar(); document.body.classList.add("modal"); el.dlg.classList.add("show"); el.scrim.classList.add("show"); }
 function closeDlg() {
+  if (addState.changed?.() && !confirm("쓰던 내용을 버리고 닫을까요?")) return;
+  addState.changed = null;
+  addState.request = null;
   HubLinks.clearDialog();
   el.dlg.classList.remove("show");
   if (!ui.sheet) { el.scrim.classList.remove("show"); document.body.classList.remove("modal"); }
@@ -4325,13 +4329,15 @@ function renderAdd() {
 
   $$("#addSeg button").forEach(b => {
     b.classList.toggle("on", b.dataset.t === s.tab);
-    b.onclick = () => { s.tab = b.dataset.t; s.results = []; s.err = ""; renderAdd(); setTimeout(() => $("#sq") && $("#sq").focus(), 40); };
+    b.onclick = () => {
+      if (s.tab === b.dataset.t || (s.changed?.() && !confirm("쓰던 내용을 버리고 바꿀까요?"))) return;
+      s.changed = null; s.request = null; s.busy = false; s.tab = b.dataset.t; s.results = []; s.err = ""; renderAdd(); setTimeout(() => $("#sq") && $("#sq").focus(), 40); };
   });
   if (s.tab === "manual") return bindManual();
   if (s.tab === "bulk") return bindBulk();
   if (s.tab === "artist") return bindArtistTab();
   $("#goSearch").onclick = doSearch;
-  $("#sq").addEventListener("keydown", (e) => { if (e.key === "Enter") doSearch(); });
+  $("#sq").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) doSearch(); });
   bindResults();
 }
 function resultsHTML() {
@@ -4349,14 +4355,20 @@ function resultsHTML() {
       <span class="add">추가</span>
     </button>`).join("") + `</div>` + more;
 }
+function beginSearch(s) {
+  const request = s.request = Symbol();
+  return () => addState === s && s.request === request;
+}
 function bindResults() {
   $$("#resWrap .rescard").forEach(b => b.onclick = () => addFromResult(addState.results[+b.dataset.i], b));
   const vs = $("#viaSongs");
   if (vs) vs.onclick = async () => {
     const s = addState;
+    const current = beginSearch(s);
     vs.innerHTML = `<span class="spin"></span> 곡 검색 중…`;
     try {
       const extra = await albumsFromSongs(s.term, db.settings.country);
+      if (!current()) return;
       const have = new Set(s.results.map(r => r.appleId));
       const fresh = extra.filter(r => !have.has(r.appleId));
       s.results = s.results.concat(fresh);
@@ -4364,6 +4376,7 @@ function bindResults() {
       const sh = $("#sHint");
       if (sh) sh.textContent = fresh.length ? `곡 검색을 통해 앨범 ${fresh.length}장을 더 찾았습니다.` : "곡 검색으로도 더 찾지 못했습니다.";
     } catch (e) {
+      if (!current()) return;
       const sh = $("#sHint");
       if (sh) sh.textContent = "곡 검색도 실패했습니다.";
     }
@@ -4376,27 +4389,36 @@ async function doSearch() {
   const sq = $("#sq");
   const term = ((sq && sq.value) || "").trim();
   if (!term) return;
+  const current = beginSearch(s);
+  const old = $("#resWrap");
+  if (old) old.replaceChildren();
   s.busy = true; s.err = ""; s.results = []; s.derived = false; s.term = term;
   const sh0 = $("#sHint");
   if (sh0) sh0.innerHTML = `<span class="spin"></span> 찾는 중…`;
   try {
     if (s.tab === "song") {
-      s.results = await searchSongs(term, db.settings.country);
+      const results = await searchSongs(term, db.settings.country);
+      if (!current()) return;
+      s.results = results;
     } else {
-      s.results = await searchAlbums(term, db.settings.country);
+      const results = await searchAlbums(term, db.settings.country);
+      if (!current()) return;
+      s.results = results;
       if (s.results.length < 3) {
         // 덜 알려진 앨범은 앨범 색인에서 밀리므로 곡 경유 결과를 자동으로 합친다.
         try {
           const extra = await albumsFromSongs(term, db.settings.country);
+          if (!current()) return;
           const have = new Set(s.results.map(r => r.appleId));
           const fresh = extra.filter(r => !have.has(r.appleId));
           if (fresh.length) { s.results = s.results.concat(fresh); s.derived = true; }
-        } catch (e) { /* 실패해도 앨범 결과는 그대로 보여준다 */ }
+        } catch (e) { if (!current()) return; }
       }
     }
     s.err = s.results.length ? (s.derived ? "앨범 색인에 없어서 곡 검색을 통해 찾았습니다." : "") : "검색 결과가 없습니다";
     itunesBlocked = false;
   } catch (e) {
+    if (!current()) return;
     itunesBlocked = true;
     s.errDetail = e && e.message ? e.message : "";
     s.err = "";
@@ -4417,13 +4439,17 @@ async function doSearch() {
 }
 async function claudeSearch(term) {
   const s = addState;
+  const current = beginSearch(s);
   const sh0 = $("#sHint");
   if (sh0) sh0.innerHTML = `<span class="spin"></span> Claude가 찾는 중… (몇 초 걸립니다)`;
   try {
-    s.results = s.tab === "song" ? await claudeSearchSongs(term) : await claudeSearchAlbums(term);
+    const results = s.tab === "song" ? await claudeSearchSongs(term) : await claudeSearchAlbums(term);
+    if (!current()) return;
+    s.results = results;
     const sh = $("#sHint");
     if (sh) sh.textContent = s.results.length ? "Claude가 찾은 결과입니다. 정보가 틀리면 추가한 뒤 수정하세요." : "찾지 못했습니다";
   } catch (e) {
+    if (!current()) return;
     s.results = [];
     const sh = $("#sHint");
     if (sh) sh.textContent = "Claude 조회도 실패했습니다: " + e.message + " — 직접 입력으로 넣어 주세요.";
@@ -4527,9 +4553,9 @@ function artistAlbumsHTML() {
 function bindArtistTab() {
   const s = addState;
   const inp = $("#aq");
-  if (inp) inp.onkeydown = (e) => { if (e.key === "Enter") findArtists(); };
+  if (inp) inp.onkeydown = (e) => { if (e.key === "Enter" && !e.isComposing) findArtists(); };
   if ($("#aGo")) $("#aGo").onclick = findArtists;
-  if ($("#aBack")) $("#aBack").onclick = () => { s.picked = null; s.albums = null; s.sel = new Set(); renderAdd(); };
+  if ($("#aBack")) $("#aBack").onclick = () => { s.request = null; s.picked = null; s.albums = null; s.sel = new Set(); renderAdd(); };
   $$("#aOut .rescard[data-ai]").forEach(b => b.onclick = () => loadDiscography(s.artists[+b.dataset.ai]));
   bindArtistTab2();
 }
@@ -4555,15 +4581,19 @@ async function findArtists() {
   const aq = $("#aq");
   s.aterm = ((aq && aq.value) || "").trim();
   if (!s.aterm) return;
+  const current = beginSearch(s);
   s.picked = null; s.albums = null; s.sel = new Set();
   const ah0 = $("#aHint");
   if (ah0) ah0.innerHTML = `<span class="spin"></span> 찾는 중…`;
   try {
-    s.artists = await searchArtists(s.aterm, db.settings.country);
+    const artists = await searchArtists(s.aterm, db.settings.country);
+    if (!current()) return;
+    s.artists = artists;
     const ah = $("#aHint");
     if (ah) ah.textContent = s.artists.length ? "" : "아티스트를 찾지 못했습니다";
     if (s.artists.length === 1) return loadDiscography(s.artists[0]);
   } catch (e) {
+    if (!current()) return;
     s.artists = [];
     const ah = $("#aHint");
     if (ah) ah.textContent = "검색 실패 — " + e.message;
@@ -4573,11 +4603,13 @@ async function findArtists() {
 }
 async function loadDiscography(a) {
   const s = addState;
+  const current = beginSearch(s);
   s.picked = a;
   const ah0 = $("#aHint");
   if (ah0) ah0.innerHTML = `<span class="spin"></span> ${esc(a.name)}의 앨범을 불러오는 중…`;
   try {
     const list = await artistAlbums(a.artistId, db.settings.country);
+    if (!current()) return;
     s.albums = list.map(x => Object.assign({}, x, {
       have: !!db.albums.find(y => y.appleId === x.appleId || (akey(y.title) === akey(x.title) && y.artistKey === akey(x.artist)))
     }));
@@ -4585,6 +4617,7 @@ async function loadDiscography(a) {
     const ah = $("#aHint");
     if (ah) ah.textContent = `${s.albums.length}장 · 이미 있는 ${s.albums.filter(x => x.have).length}장`;
   } catch (e) {
+    if (!current()) return;
     s.albums = [];
     const ah = $("#aHint");
     if (ah) ah.textContent = "앨범 목록을 받지 못했습니다 — " + e.message;
@@ -4594,7 +4627,8 @@ async function loadDiscography(a) {
 async function addPickedAlbums() {
   const s = addState;
   const picks = [...s.sel].map(i => s.albums[i]);
-  if (!picks.length) return;
+  if (!picks.length || s.adding) return;
+  s.adding = true;
   const btn = $("#aAdd");
   btn.disabled = true;
   const group = uid("u");
@@ -4619,9 +4653,9 @@ async function addPickedAlbums() {
     autoKo(a.id);
     if (done < picks.length) await new Promise(r2 => setTimeout(r2, 900));
   }
-  s.sel = new Set();
+  s.adding = false;
+  if (s === addState && s.tab === "artist" && $("#aAdd")) { s.sel = new Set(); renderAdd(); }
   render();
-  renderAdd();
   toast(`앨범 ${done}장을 추가했습니다`);
 }
 function bulkHTML() {
@@ -4639,11 +4673,14 @@ Radiohead OK Computer"></textarea>
     <div id="bulkOut" style="margin-top:8px"></div>`;
 }
 function bindBulk() {
+  const input = $("#bulkIn");
+  addState.changed = () => $("#bulkIn") === input && !!input.value.trim() && input.value !== addState.bulkDone;
   $("#bulkGo").onclick = runBulk;
 }
 async function runBulk() {
   const lines = ($("#bulkIn").value || "").split("\n").map(x => x.trim()).filter(Boolean);
   if (!lines.length) return;
+  const s = addState, given = $("#bulkIn").value;
   const go = $("#bulkGo"), hint = $("#bulkHint"), out = $("#bulkOut");
   go.disabled = true;
   out.innerHTML = lines.map((l, i) => `<div class="cmprow" style="align-items:center">
@@ -4689,6 +4726,7 @@ async function runBulk() {
   }
   go.disabled = false;
   render();
+  if (!failN) s.bulkDone = given;
   hint.textContent = `완료 — 추가 ${added} · 이미 있음 ${skip} · 실패 ${failN}`;
   toast(`앨범 ${added}장을 추가했습니다`);
 }
@@ -4712,22 +4750,33 @@ function manualHTML(a) {
     </div>`;
 }
 function bindManual() {
+  const initial = new Map(["Title", "TitleKo", "Artist", "Date", "Genre", "Cover"].map(k => [k, $("#m" + k).value]));
+  const changed = k => $("#m" + k).value !== initial.get(k);
+  const titleInput = $("#mTitle");
+  addState.changed = () => $("#mTitle") === titleInput && ([...initial.keys()].some(changed) || !!$("#mTracks")?.value);
   $("#mSave").onclick = () => {
     const a = addState.editing && album(addState.editing.id);
-    if (addState.editing && !a) return closeDlg();
+    if (addState.editing && !a) return toast("앨범이 사라졌어요. 쓰던 내용을 복사해 주세요");
     const title = $("#mTitle").value.trim();
     if (!title) return toast("앨범명을 입력해 주세요");
+    addState.changed = null;
     mark(a ? "앨범 정보 수정" : "앨범 추가");
     if (a) {
-      setKo(a, $("#mTitleKo").value);
-      const was = a.artistKey;
-      a.title = title; a.artist = $("#mArtist").value.trim(); a.artistKey = akey(a.artist);
-      const dv = $("#mDate").value.trim();
-      a.date = /^\d{4}-\d{2}-\d{2}$/.test(dv) ? dv : "";
-      a.year = dv.slice(0, 4);
-      a.genre = $("#mGenre").value.trim(); a.cover = $("#mCover").value.trim();
-      for (const t of albumTracks(a.id)) if (!t.artist || t.artistKey === was) { t.artist = a.artist; t.artistKey = a.artistKey; }
-      save(); render(); renderSheet(); closeDlg(); toast("저장했습니다");
+      if (changed("TitleKo")) setKo(a, $("#mTitleKo").value);
+      if (changed("Title")) a.title = title;
+      if (changed("Artist")) {
+        const was = a.artistKey;
+        a.artist = $("#mArtist").value.trim(); a.artistKey = akey(a.artist);
+        for (const t of albumTracks(a.id)) if (!t.artist || t.artistKey === was) { t.artist = a.artist; t.artistKey = a.artistKey; }
+      }
+      if (changed("Date")) {
+        const dv = $("#mDate").value.trim();
+        a.date = /^\d{4}-\d{2}-\d{2}$/.test(dv) ? dv : "";
+        a.year = dv.slice(0, 4);
+      }
+      if (changed("Genre")) a.genre = $("#mGenre").value.trim();
+      if (changed("Cover")) a.cover = $("#mCover").value.trim();
+      save(); render(); renderSheet(); closeDlg(); if (!dirty) toast("저장했어요");
       return;
     }
     const artist = $("#mArtist").value.trim();
@@ -4748,9 +4797,18 @@ function bindManual() {
     const term = ($("#mArtist").value + " " + $("#mTitle").value).trim();
     if (!term) return;
     const h0 = $("#mHint");
+    const current = beginSearch(addState);
+    const cover = $("#mCover").value;
+    const stale = () => {
+      if (!current() || $("#mHint") !== h0) return true;
+      if (cover === $("#mCover").value && term === ($("#mArtist").value + " " + $("#mTitle").value).trim()) return false;
+      h0.textContent = "";
+      return true;
+    };
     if (h0) h0.innerHTML = `<span class="spin"></span> 찾는 중…`;
     try {
       const hits = await searchAlbums(term, db.settings.country);
+      if (stale()) return;
       const h = $("#mHint");
       if (!hits.length) { if (h) h.textContent = "찾지 못했습니다"; return; }
       if ($("#mCover")) $("#mCover").value = hits[0].cover;
@@ -4758,6 +4816,7 @@ function bindManual() {
       if ($("#mGenre") && !$("#mGenre").value) $("#mGenre").value = hits[0].genre;
       if (h) h.textContent = "커버를 채웠습니다";
     } catch (e) {
+      if (stale()) return;
       if (!window.storage) {
         const h = $("#mHint");
         if (h) h.textContent = "검색에 실패했습니다";
@@ -4765,13 +4824,14 @@ function bindManual() {
       }
       try {
         const alt = await claudeSearchAlbums(term);
+        if (stale()) return;
         const h = $("#mHint");
         if (!alt.length) { if (h) h.textContent = "찾지 못했습니다"; return; }
         if (alt[0].cover && $("#mCover")) $("#mCover").value = alt[0].cover;
         if ($("#mDate") && !$("#mDate").value) $("#mDate").value = alt[0].year;
         if ($("#mGenre") && !$("#mGenre").value) $("#mGenre").value = alt[0].genre;
         if (h) h.textContent = alt[0].cover ? "Claude가 채웠습니다" : "커버 주소는 찾지 못했습니다";
-      } catch (e2) { const h = $("#mHint"); if (h) h.textContent = "검색에 실패했습니다"; }
+      } catch (e2) { if (stale()) return; const h = $("#mHint"); if (h) h.textContent = "검색에 실패했습니다"; }
     }
   };
 }
@@ -4858,6 +4918,7 @@ function parseCSV(text) {
     if (c === "\n") { row.push(cur); cur = ""; rows.push(row); row = []; i++; continue; }
     cur += c; i++;
   }
+  if (q) throw new Error("CSV 따옴표가 닫히지 않았어요");
   if (cur !== "" || row.length) { row.push(cur); rows.push(row); }
   return rows.filter(r => r.some(v => v.trim() !== ""));
 }
@@ -4896,7 +4957,10 @@ function fromCSV(text) {
   if (rows.length < 2) throw new Error("내용이 없습니다");
   const idx = mapHeader(rows[0]);
   if (idx.album_title === undefined && idx.track_title === undefined) throw new Error("앨범명이나 곡명 열을 찾지 못했습니다");
-  const get = (r, f) => idx[f] === undefined ? "" : (r[idx[f]] ?? "").trim();
+  const get = (r, f) => {
+    const v = r[idx[f]] ?? "";
+    return /(?:^|_)review$|^memo$/.test(f) ? v : v.trim();
+  };
   const num = (v) => v === "" || isNaN(parseFloat(v)) ? null : clamp(r1(parseFloat(v)));
   const byKey = new Map();
   const out = { version: 2, albums: [], tracks: [], artists: [] };
@@ -4911,7 +4975,7 @@ function fromCSV(text) {
     }
     const at = get(r, "album_title");
     let a = null;
-    if (at) {
+    if (at && !(type === "track" && idx.album_id !== undefined && !get(r, "album_id"))) {
       const k = keyOf(r);
       a = byKey.get(k);
       if (!a) {
@@ -4964,8 +5028,9 @@ function mergeFlags(prev, next) {
 async function ingest(incoming, name) {
   const has = db.albums.length + db.tracks.length;
   let merge = true;
-  if (has) merge = confirm(`지금 앨범 ${db.albums.length}장 · 곡 ${db.tracks.length}곡이 있습니다.\n\n확인 = 기존 기록에 합치기\n취소 = 파일 내용으로 전부 교체`);
-  await maybeSnapshot(true);
+  if (has) merge = confirm(`지금 앨범 ${db.albums.length}장 · 곡 ${db.tracks.length}곡이 있습니다.\n\n확인 = 기존 기록에 합치기\n취소 = 교체할지 다시 물어요`);
+  if (!merge && !confirm("지금 기록을 모두 지우고 파일 내용으로 교체할까요?")) return;
+  if (!await allowReplace()) return;
   mark("파일 가져오기");
   if (!merge) {
     const next = normalize(incoming);
@@ -4976,14 +5041,19 @@ async function ingest(incoming, name) {
     return;
   }
   const inc = normalize(incoming);
+  // 고유 ID를 먼저 본다. 없으면 이름으로 찾되, 이 파일에 따로 들어 있거나 이미 짝을 지은 것은 다른 기록이다.
+  const albumIds = new Set((incoming.albums || []).map(a => a.id).filter(Boolean));
+  const trackIds = new Set((incoming.tracks || []).map(t => t.id).filter(Boolean));
   const aKeyOf = (a) => akey(a.title) + "|" + a.artistKey;
   const byId = new Map(db.albums.map(a => [a.id, a]));
   const byName = new Map(db.albums.map(a => [aKeyOf(a), a]));
-  const idMap = new Map(), trkMap = new Map(), titles = [];
+  const idMap = new Map(), trkMap = new Map(), titles = [], matched = new Set();
   let addA = 0, updA = 0, addT = 0, updT = 0;
   for (const a of inc.albums) {
-    const hitA = byId.get(a.id) || byName.get(aKeyOf(a));
+    const named = byName.get(aKeyOf(a));
+    const hitA = byId.get(a.id) || (named && !albumIds.has(named.id) && !matched.has(named.id) && !(a.appleId && named.appleId && String(a.appleId) !== String(named.appleId)) && named);
     if (hitA) {
+      matched.add(hitA.id);
       idMap.set(a.id, hitA.id);
       if (isNum(a.rating)) { hitA.rating = a.rating; hitA.ratedAt = a.ratedAt || now(); }
       if (a.review) hitA.review = a.review;
@@ -5005,8 +5075,14 @@ async function ingest(incoming, name) {
   for (const t of inc.tracks) {
     const targetAlbum = t.albumId ? idMap.get(t.albumId) || t.albumId : null;
     const same = trkById.get(t.id), id = t.id;
-    const exist = (same && same.albumId === targetAlbum && same) || db.tracks.find(x => x.albumId === targetAlbum && akey(x.title) === akey(t.title)
-      && (targetAlbum || x.artistKey === t.artistKey));
+    let exist = same && same.albumId === targetAlbum && same;
+    if (!exist) {
+      const near = db.tracks.filter(x => x.albumId === targetAlbum && akey(x.title) === akey(t.title) && !trackIds.has(x.id) && !matched.has(x.id)
+        && (targetAlbum || x.artistKey === t.artistKey));
+      // 한 앨범에 같은 제목이 여러 곡이면 순서로 고른다. CSV에는 디스크 번호가 없다.
+      exist = near.find(x => x.no === t.no && x.disc === t.disc) || near.find(x => x.no === t.no) || (near.length === 1 && near[0]);
+    }
+    if (exist) matched.add(exist.id);
     if (!exist && same) t.id = uid("t");
     trkMap.set(id, exist ? exist.id : t.id);
     if (exist) {
@@ -5085,7 +5161,7 @@ async function openSnapshots() {
       toast("복구했습니다");
     } catch (e) { toast("복구에 실패했습니다"); }
   });
-  $("#snapNow").onclick = async () => { await maybeSnapshot(true); toast("복구 지점을 만들었습니다"); closeDlg(); };
+  $("#snapNow").onclick = async () => { if (!await maybeSnapshot(true)) return toast("복구 지점을 만들지 못했어요"); closeDlg(); toast("복구 지점을 만들었어요"); };
 }
 
 /* 이 기기 사본이 꼬였을 때, 저장소 내용을 그대로 다시 받아온다. */
@@ -5095,7 +5171,7 @@ async function forcePull() {
   syncing = true;
   setSave("동기화 중…");
   let res;
-  try { res = await ghFetch(); } catch (e) {
+  try { res = await ghFetch(); checkRemote(res); } catch (e) {
     syncing = false;
     setSave(statusText());
     return toast("저장소를 읽지 못했습니다: " + e.message);
@@ -5113,7 +5189,7 @@ async function forcePull() {
     setSave(statusText());
     return;
   }
-  await maybeSnapshot(true);
+  if (!await allowReplace()) { syncing = false; setSave(statusText()); return; }
   adopt(res);
 }
 
@@ -5148,7 +5224,7 @@ function setKo(x, v) {
 const koNew = (ko, x) => !x.titleKo && HANGUL.test(ko || "") && akey(ko) !== akey(x.title) ? ko.trim() : "";
 async function koFetch(appleId) {
   let r;
-  try { r = await fetch(`${db.settings.worker}/ko?id=${encodeURIComponent(appleId)}`); }
+  try { r = await fetch(`${db.settings.worker}/ko?id=${encodeURIComponent(appleId)}`, { signal: AbortSignal.timeout(30000) }); }
   catch (e) { throw new Error("Worker 주소와 배포 상태를 확인해 주세요"); }
   if (r.status === 404) return null;
   if (!r.ok) throw new Error(`조회 실패 (${r.status})`);
@@ -5438,17 +5514,18 @@ function openGHConfig() {
     } catch (e) { hint("실패: " + esc(e.message)); }
   };
   $("#ghSave").onclick = async () => {
+    if (syncing) return hint("동기화가 끝나면 다시 눌러 주세요");
     const cfg = readCfg();
     if (!cfg.repo || !cfg.token) return hint("저장소와 토큰을 모두 채워 주세요.");
-    Object.assign(gh, cfg, { sha: null, lastSync: 0, baseAt: 0, pending: false });
+    Object.assign(gh, cfg, { sha: null, lastSync: 0, baseAt: 0, sentSha: null, pending: gh.pending || !!(db.albums.length || db.tracks.length || db.artists.length || db.awards.length) });
     saveGH();
     hint(`<span class="spin"></span> 동기화 중…`);
     await pull(false);
-    setSave(statusText());
     closeDlg();
   };
   if ($("#ghOff")) $("#ghOff").onclick = () => {
     if (!confirm("연결을 끊을까요? 기록은 이 브라우저에 그대로 남고, 저장소 파일도 그대로 있습니다.")) return;
+    if (syncing) return;
     clearTimeout(pushT); ghDirty = false;
     gh = { token: "", repo: "", path: "data.json", branch: "main", sha: null, lastSync: 0 };
     saveGH(); setSave(statusText()); closeDlg(); toast("연결을 끊었습니다");
@@ -5496,6 +5573,7 @@ document.addEventListener("keydown", (e) => {
 });
 document.addEventListener("keydown", (e) => {
   const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
+  if (e.isComposing) return;
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z" && !typing) { e.preventDefault(); undo(); return; }
   if (e.key === "Escape") {
     if (el.dlg.classList.contains("show")) closeDlg();
@@ -5516,14 +5594,14 @@ document.addEventListener("keydown", (e) => {
   }
 });
 window.addEventListener("beforeunload", (e) => {
-  if (dirty) { e.preventDefault(); e.returnValue = ""; }
+  if (dirty || addState.changed?.()) { e.preventDefault(); e.returnValue = ""; }
 });
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) {
     if (dirty) save(true);
     if (ghDirty) { clearTimeout(pushT); push(); }
   }
-  else if (ghOn() && now() - gh.lastSync > 20000) pull(true);
+  else if (ghOn() && (gh.pending || now() - gh.lastSync > 20000)) pull(true);
 });
 window.addEventListener("online", () => { if (ghOn()) pull(true); });
 
@@ -6274,13 +6352,17 @@ const Pl = (() => {
     const seen = rev;
     busy = true; clearTimeout(syncT);
     try {
-      const res = await ghFetch(cfg()), body = ({ upd, ...x }) => JSON.stringify(x), mine = body(pack(pl));
+      const base = { ...gh }, target = cfg();
+      const res = await ghFetch(target);
+      if (!sameConnection(base)) throw new Error("연결이 바뀌었어요");
+      if (!res.missing && (!res.sha || !Array.isArray(res.data?.rows) || res.data.v > 1)) throw new Error("목록 파일을 확인해 주세요");
+      const body = ({ upd, ...x }) => JSON.stringify(x), mine = body(pack(pl));
       sha = res.missing ? null : res.sha;
       const next = res.missing ? pack(pl) : join(pl, res.data);
       if (next.imp !== pl.imp) view = "";   // 줄 번호가 바뀌므로 화면을 새로 만든다
       pl = next; keep();
       if (body(next) !== mine) again();
-      if (next.rows.length && (res.missing || body(next) !== body(pack(res.data)))) await ghWrite(next, `플레이리스트 갱신 · ${next.rows.length}곡`, sha, cfg());
+      if (next.rows.length && (res.missing || body(next) !== body(pack(res.data)))) await ghWrite(next, `플레이리스트 갱신 · ${next.rows.length}곡`, sha, target);
       if (seen === rev) dirtyPl = false;
       synced = now();
     } catch (e) {
@@ -6297,7 +6379,7 @@ const Pl = (() => {
     const m = /(\d{4})\D+(\d{1,2})\D+(\d{1,2})\D*?(오전|오후)?\s*(\d{1,2}):(\d{2})/.exec(s || "");
     if (!m) { const t = Date.parse(s); return t ? Math.round(t / 1000) : 0; }
     const h = m[4] ? +m[5] % 12 + (m[4] === "오후" ? 12 : 0) : +m[5];
-    return Math.round(new Date(+m[1], m[2] - 1, +m[3], h, +m[6]) / 1000);
+    return Date.UTC(+m[1], m[2] - 1, +m[3], h - 9, +m[6]) / 1000;
   };
   function parse(buf) {
     const b = new Uint8Array(buf), enc = b[0] === 0xFF && b[1] === 0xFE ? "utf-16le" : b[0] === 0xFE && b[1] === 0xFF ? "utf-16be" : "utf-8";
@@ -6313,8 +6395,8 @@ const Pl = (() => {
       const rows = parse(await file.arrayBuffer());
       if (!rows.length) throw new Error("파일에 곡이 없습니다");
       const m = /^(.*?)[_ ]*(\d{4})(\d{2})(\d{2})?\.txt$/i.exec(file.name.normalize("NFC"));
-      const at = m && m[4] ? +new Date(+m[2], m[3] - 1, +m[4]) : file.lastModified || now();
-      if (pl.rows.length && at < pl.at - 864e5 && !confirm(`지금 플레이리스트보다 오래된 파일입니다 (${new Date(at).toLocaleDateString("ko-KR")}).\n그래도 불러올까요?`)) return;
+      const at = m && m[4] ? Date.UTC(+m[2], m[3] - 1, +m[4], -9) : file.lastModified || now();
+      if (pl.rows.length && at < pl.at - 864e5 && !confirm(`지금 플레이리스트보다 오래된 파일입니다 (${new Date(at).toLocaleDateString("ko-KR", { timeZone: "Asia/Seoul" })}).\n그래도 불러올까요?`)) return;
       const had = new Set(pl.rows.map(r => r.slice(0, 4).join("|"))), fresh = rows.filter(r => !had.has(r.slice(0, 4).join("|"))).length;
       pl = { ...pl, name: m && m[4] && m[1] ? m[1] : file.name.replace(/\.txt$/i, ""), at, imp: now(), rows };
       store(500);
@@ -6402,7 +6484,7 @@ const Pl = (() => {
   const art = (g, n) => cov(g) ? `<img src="${esc(thumb(cov(g), n))}" alt="" loading="lazy" decoding="async" draggable="false" data-t="${esc(gT(g))}" data-a="${esc(gR(g))}" onerror="coverFail(this)">` : `<div class="ph" style="background:${fauxCover(gT(g), gR(g))}">${esc(gT(g))}</div>`;
   const wash = (g, c) => cov(g) ? `<img class="${c}" src="${esc(thumb(cov(g), 100))}" alt="">` : "";
   const missing = () => [...G.values()].filter(g => g.id[0] === "m");
-  const when = (s) => s ? new Date(s * 1000).toLocaleDateString("ko-KR", { year: "numeric", month: "long", day: "numeric" }) : "";
+  const when = (s) => s ? new Date(s * 1000).toLocaleDateString("ko-KR", { timeZone: "Asia/Seoul", year: "numeric", month: "long", day: "numeric" }) : "";
 
   /* ---------- 빠진 앨범의 애플 정보 ----------
      아티스트를 한 번 찾으면 앨범 목록을 통째로 받을 수 있어, 앨범마다 검색하지 않는다.
@@ -6417,7 +6499,7 @@ const Pl = (() => {
     for (let k = 1; k < 7; k++) {
       await turn(12);
       if (!live()) break;
-      try { const r = await fetch(`https://itunes.apple.com/${q}&country=${db.settings.country}`); if (r.ok) return (await r.json()).results || []; } catch (e) { /* 막히면 CORS 오류로 온다 */ }
+      try { const r = await fetch(`https://itunes.apple.com/${q}&country=${db.settings.country}`, { signal: AbortSignal.timeout(15000) }); if (r.ok) return (await r.json()).results || []; } catch (e) { /* 막히면 CORS 오류로 온다 */ }
       for (let s = 0; s < k * 15 && live(); s++) await rest(1000);
     }
     throw new Error("stop");
@@ -6683,7 +6765,7 @@ const Pl = (() => {
   const FILTERS = [["all", "전체"], ["r", "평가함"], ["u", "미평가"], ["m", "미추가"]];
   const pass = (x) => filter === "all" || st(x) === filter;
   const recount = () => $$("[data-c]", el.wrap).forEach(b => b.textContent = N(cnt(b.dataset.c)));
-  function status() { const s = $(".pl-st", el.wrap); if (s) s.textContent = (year === "all" && prog) || (view === "artist" ? `앨범 ${N(missing().length)}장` : year === "all" ? `${N(R.length)}곡` : `앨범 ${N(G.size)}장 · ${N(R.length)}곡`) + (small() || year !== "all" ? "" : ` · ${new Date(pl.at).toLocaleDateString("ko-KR", { month: "long", day: "numeric" })} 기준`); }
+  function status() { const s = $(".pl-st", el.wrap); if (s) s.textContent = (year === "all" && prog) || (view === "artist" ? `앨범 ${N(missing().length)}장` : year === "all" ? `${N(R.length)}곡` : `앨범 ${N(G.size)}장 · ${N(R.length)}곡`) + (small() || year !== "all" ? "" : ` · ${new Date(pl.at).toLocaleDateString("ko-KR", { timeZone: "Asia/Seoul", month: "long", day: "numeric" })} 기준`); }
   function leave() { ctl.abort(); ctl = new AbortController(); refresh = () => {}; view = ""; }
   function pick(v) { look = v; LS.set("pl_look", v); view = ""; scrollTo(0, 0); draw(); }
   /* 점수를 입력하거나 끄는 동안에는 다시 그리지 않고 끝나기를 기다린다 */
@@ -7050,7 +7132,7 @@ const Pl = (() => {
     const addOption = (opt) => {
       if (opt.hidden) return;
       const text = opt.textContent || "";
-      if (q && !text.toLowerCase().includes(q)) return;
+      if (q && !text.normalize().toLowerCase().includes(q.normalize())) return;
       const b = document.createElement("button");
       b.type = "button";
       b.className = "csel-opt";
@@ -7075,7 +7157,7 @@ const Pl = (() => {
 
     for (const child of sel.children) {
       if (child.tagName === "OPTGROUP") {
-        const groupOpts = [...child.children].filter(o => o.tagName === "OPTION" && !o.hidden && (!q || (o.textContent || "").toLowerCase().includes(q)));
+        const groupOpts = [...child.children].filter(o => o.tagName === "OPTION" && !o.hidden && (!q || (o.textContent || "").normalize().toLowerCase().includes(q.normalize())));
         if (!groupOpts.length) continue;
         const g = document.createElement("div");
         g.className = "csel-grp";

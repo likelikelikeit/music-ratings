@@ -36,7 +36,7 @@ const cacheKeyFor = (cfg) => new Request("https://music-mcp-cache.invalid/data?"
 }));
 async function loadDB(force, env, ctx) {
   const cfg = configOf(env);
-  let raw;
+  let raw, records;
   if (cfg.file && env.MUSIC_FILE_DATA) {
     raw = env.MUSIC_FILE_DATA;
   } else if (cfg.file) {
@@ -53,6 +53,7 @@ async function loadDB(force, env, ctx) {
     if (raw == null) {
       const url = `https://api.github.com/repos/${cfg.repo}/contents/${encodeURI(cfg.path)}?ref=${encodeURIComponent(cfg.branch)}&_=${Date.now()}`;
       const r = await fetch(url, {
+        signal: AbortSignal.timeout(15000),
         headers: {
           Authorization: "Bearer " + cfg.token,
           Accept: "application/vnd.github.raw+json",
@@ -70,6 +71,7 @@ async function loadDB(force, env, ctx) {
         throw new Error(`GitHub API ${r.status}: ${detail}`);
       }
       raw = body;
+      records = parseRecords(raw);
       if (edgeCache) {
         const saved = new Response(raw, {
           headers: { "Cache-Control": `public, max-age=${TTL_SECONDS}`, "Content-Type": "application/json; charset=utf-8" }
@@ -80,7 +82,13 @@ async function loadDB(force, env, ctx) {
       }
     }
   }
-  return index(JSON.parse(raw));
+  // 로컬 파일 모드에서는 일부 필드만 있는 기록도 읽을 수 있다.
+  return index(cfg.file ? JSON.parse(raw) : records ?? parseRecords(raw));
+}
+function parseRecords(raw) {
+  const data = JSON.parse(raw);
+  if (!Array.isArray(data?.albums) || !Array.isArray(data.tracks)) throw new Error("음악 기록을 읽지 못했어요");
+  return data;
 }
 const isNum = (v) => typeof v === "number" && !isNaN(v);
 const fmt = (n) => isNum(n) ? n.toFixed(1) : "–";
@@ -176,12 +184,12 @@ function index(data) {
     .flatMap((n) => [...names.spellings(primaryKey(akey(n)))]);
   for (const a of albums) {
     const cred = creditsOf(a.artist).map((n) => artistOf(n)).filter(Boolean);
-    a._hay = [a.title, a.titleKo, a.disp, a.artist, ...cred.flatMap((c) => [c.name, ...c.names]), a.genre, a.year, a.date].join(" ").toLowerCase();
+    a._hay = [a.title, a.titleKo, a.disp, a.artist, ...cred.flatMap((c) => [c.name, ...c.names]), a.genre, a.year, a.date].join(" ").normalize().toLowerCase();
     a._artistSpellings = [a.artistShown, ...creditSpellings(a)];
   }
   for (const t of tracks) {
     const cred = creditsOf(t.artist).map((n) => artistOf(n)).filter(Boolean);
-    t._hay = [t.title, t.titleKo, t.artist, t.albumTitle, (byId.get(t.albumId) || {}).titleKo, ...cred.flatMap((c) => [c.name, ...c.names])].join(" ").toLowerCase();
+    t._hay = [t.title, t.titleKo, t.artist, t.albumTitle, (byId.get(t.albumId) || {}).titleKo, ...cred.flatMap((c) => [c.name, ...c.names])].join(" ").normalize().toLowerCase();
     t._artistSpellings = [t.artistShown, ...creditSpellings(t)];
   }
   return { raw: data, albums, tracks, artists, byId, artistOf, findArtist, creditsOf, primaryKey, dispT, names };
@@ -443,7 +451,7 @@ const TOOLS = [
   }
 }));
 function includesSpelling(values, q) {
-  for (const name of values) if (String(name || "").toLowerCase().includes(q)) return true;
+  for (const name of values) if (String(name || "").normalize().toLowerCase().includes(q)) return true;
   return false;
 }
 const clampN = (v, d, max) => Math.max(1, Math.min(max, Number(v) || d));
@@ -456,13 +464,13 @@ async function call(name, args, env, ctx) {
     return `데이터를 다시 읽었습니다 — 앨범 ${db.albums.length}장 · 곡 ${db.tracks.length}곡 · 아티스트 ${db.artists.length}명`;
   }
   if (name === "search") {
-    const q = String(args.query || "").toLowerCase().trim();
+    const q = String(args.query || "").normalize().toLowerCase().trim();
     if (!q) return "검색어가 비었습니다.";
     const type = args.type || "all";
     const lim = clampN(args.limit, 30, 500);
     const out = [];
     if (type === "all" || type === "artist") {
-      const hit = db.artists.filter((a) => [a.name, ...a.names, a.key].join(" ").toLowerCase().includes(q) || includesSpelling(db.names.spellings(a.key), q)).slice(0, lim);
+      const hit = db.artists.filter((a) => [a.name, ...a.names, a.key].join(" ").normalize().toLowerCase().includes(q) || includesSpelling(db.names.spellings(a.key), q)).slice(0, lim);
       if (hit.length) out.push("■ 아티스트\n" + hit.map((a, i) => lineArtist(a, null, a.own != null ? a.own : a.trkAvg)).join("\n"));
     }
     if (type === "all" || type === "album") {
@@ -513,7 +521,7 @@ async function call(name, args, env, ctx) {
       rows = rows.filter((x) => set.has(x.id));
     }
     if (args.year) rows = rows.filter((x) => String(entity === "album" ? x.year : x.albumYear) === String(args.year));
-    if (args.genre) rows = rows.filter((x) => String(x.genre || "").toLowerCase().includes(String(args.genre).toLowerCase()));
+    if (args.genre) rows = rows.filter((x) => String(x.genre || "").normalize().toLowerCase().includes(String(args.genre).normalize().toLowerCase()));
     rows.sort((a, b) => Number(isNum(b.rating)) - Number(isNum(a.rating)) ||
       (isNum(a.rating) ? (asc ? a.rating - b.rating : b.rating - a.rating) : 0));
     const page = rows.slice(offset, offset + lim);
@@ -524,7 +532,10 @@ async function call(name, args, env, ctx) {
   if (name === "get") {
     const id = String(args.id || "").replace(/^(album|track|artist):/, "");
     if (args.type === "album") {
-      const a = db.byId.get(id) || db.albums.find((x) => akey(x.title) === akey(id) || akey(x.disp) === akey(id) || x.titleKo && akey(x.titleKo) === akey(id));
+      const exact = db.byId.get(id);
+      const matches = exact || !id ? [] : db.albums.filter((x) => akey(x.title) === akey(id) || akey(x.disp) === akey(id) || x.titleKo && akey(x.titleKo) === akey(id));
+      if (matches.length > 1) return "같은 제목이 여러 개예요. ID로 골라 주세요\n" + matches.slice(0, 30).map((x, i) => lineAlbum(x, i + 1)).join("\n");
+      const a = exact || matches[0];
       if (!a) return "앨범을 찾지 못했습니다.";
       const ts = db.tracks.filter((t) => t.albumId === a.id).sort((x, y) => x.disc - y.disc || x.no - y.no);
       const rated = ts.map((t) => t.rating).filter(isNum);
@@ -542,7 +553,10 @@ async function call(name, args, env, ctx) {
       ].filter((x) => x !== "").join("\n");
     }
     if (args.type === "track") {
-      const t = db.tracks.find((x) => x.id === id) || db.tracks.find((x) => akey(x.title) === akey(id) || x.titleKo && akey(x.titleKo) === akey(id));
+      const exact = db.tracks.find((x) => x.id === id);
+      const matches = exact || !id ? [] : db.tracks.filter((x) => akey(x.title) === akey(id) || x.titleKo && akey(x.titleKo) === akey(id));
+      if (matches.length > 1) return "같은 제목이 여러 개예요. ID로 골라 주세요\n" + matches.slice(0, 30).map((x, i) => lineTrack(x, i + 1)).join("\n");
+      const t = exact || matches[0];
       if (!t) return "곡을 찾지 못했습니다.";
       const art = db.artistOf(t.artist);
       const sib = art ? art.tracks.filter((x) => isNum(x.rating)).sort((a, b) => b.rating - a.rating) : [];
@@ -637,7 +651,7 @@ async function call(name, args, env, ctx) {
     const page = items.slice(0, lim);
     if (!page.length) return "평가 시각이 기록된 항목이 없습니다.";
     return page.map((it) => {
-      const d = new Date(it.at).toISOString().slice(0, 10);
+      const d = new Date(new Date(it.at).getTime() + 9 * 3600e3).toISOString().slice(0, 10);
       return `${d}  ${it.kind}  ` + (it.kind === "앨범" ? lineAlbum(it.x) : lineTrack(it.x));
     }).join("\n");
   }
