@@ -8,7 +8,7 @@ const score = item => Number.isFinite(item.rating) ? item.rating : null;
 const array = value => Array.isArray(value) ? value : [];
 const cleanId = value => /^\d+$/.test(String(value)) ? String(value) : null;
 
-/* 애플 뮤직 한국어 페이지의 국문 제목. 공개 페이지의 제목만 돌려주므로 키 없이 사이트 주소로만 제한한다. */
+/* 애플 뮤직 한국어 페이지의 국문 제목. 공개 페이지의 제목과 사진 주소만 돌려주므로 키 없이 사이트 주소로만 제한한다. */
 const SITE = 'https://likelikelikeit.github.io';
 const duration = value => {
   const m = /^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/.exec(value ?? '');
@@ -27,7 +27,16 @@ export function koTitles(html) {
     tracks: array(album.tracks).map(x => ({id:lastId(x.url), title:clip(x.name), ms:duration(x.duration)})),
   };
 }
-async function korean(request, url) {
+/* 애플 뮤직 아티스트 페이지의 대표 사진. 사진이 없는 아티스트의 페이지에는 앨범 커버가 걸려 있으므로 쓰지 않는다. */
+const unescape = text => text.replace(/&(amp|quot|lt|gt|#0*39|#x0*27);/gi, (_, x) => ({amp:'&', quot:'"', lt:'<', gt:'>'})[x.toLowerCase()] ?? "'");
+export function artistPage(html) {
+  const meta = key => unescape(new RegExp(`<meta property="og:${key}" content="([^"]*)"`).exec(html)?.[1] ?? '');
+  const title = meta('title');
+  if (!title) return null;
+  const photo = /^(https:\/\/is\d-ssl\.mzstatic\.com\/image\/thumb\/(?:AMCArtistImages|Features)[\w./%-]+)\/[^/]+$/.exec(meta('image'))?.[1] ?? null;
+  return {name:clip(title.replace(/^Apple Music에서 만나는 /, '').replace(/ on Apple Music$/, '')), photo};
+}
+async function applePage(request, url, kind, read) {
   const headers = {'Access-Control-Allow-Origin':SITE, Vary:'Origin', 'Cache-Control':'no-store'};
   const reply = (data, status = 200) => Response.json(data, {status, headers});
   if (request.headers.get('origin') !== SITE) return reply({error:'forbidden'}, 403);
@@ -35,18 +44,18 @@ async function korean(request, url) {
   const id = cleanId(url.searchParams.get('id'));
   if (!id || id.length > 15) return reply({error:'bad_id'}, 400);
   try {
-    // 앨범 번호가 한국 스토어에 없으면 미국 스토어의 한국어 페이지를 본다.
+    // 번호가 한국 스토어에 없으면 미국 스토어의 한국어 페이지를 본다.
     for (const store of ['kr', 'us']) {
-      const page = await fetch(`https://music.apple.com/${store}/album/${id}?l=ko`, {signal:AbortSignal.timeout(12000), headers:{'User-Agent':'Mozilla/5.0', 'Accept-Language':'ko-KR'},
+      const page = await fetch(`https://music.apple.com/${store}/${kind}/${id}?l=ko`, {signal:AbortSignal.timeout(12000), headers:{'User-Agent':'Mozilla/5.0', 'Accept-Language':'ko-KR'},
         cf:{cacheEverything:true, cacheTtlByStatus:{'200-299':86400, '400-599':0}}});
       if (page.status === 404) continue;
       if (!page.ok) return reply({error:'apple_unavailable'}, 502);
-      const data = koTitles(await page.text());
+      const data = read(await page.text());
       if (data) return reply(data);
     }
-    return reply({error:'album_not_found'}, 404);
+    return reply({error:`${kind}_not_found`}, 404);
   } catch (error) {
-    console.error('국문 제목 조회 실패:', error instanceof Error ? error.message : 'unknown');
+    console.error('애플 뮤직 페이지 조회 실패:', error instanceof Error ? error.message : 'unknown');
     return reply({error:'apple_unavailable'}, 502);
   }
 }
@@ -161,7 +170,8 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url), q = url.searchParams;
     if (url.pathname === '/health') return json({ok:true});
-    if (url.pathname === '/ko') return korean(request, url);
+    if (url.pathname === '/ko') return applePage(request, url, 'album', koTitles);
+    if (url.pathname === '/artist') return applePage(request, url, 'artist', artistPage);
     if (!(await authorize(request, env))) return json({error:'unauthorized'}, 401);
     if (request.method !== 'GET') return json({error:'method_not_allowed'}, 405);
     const detail = /^\/api\/records\/(album|track|artist)$/.exec(url.pathname);

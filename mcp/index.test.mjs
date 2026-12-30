@@ -150,6 +150,23 @@ test('국문 제목 조회: 사이트에서만, 앨범 번호로만, 제목만 �
   assert.equal(koTitles(''), null);
 });
 
+test('아티스트 사진 조회: 진짜 아티스트 사진만 반환', async t => {
+  const page = (title, image) => `<meta property="og:title" content="${title}"><meta property="og:image" content="${image}">`;
+  const base = 'https://is1-ssl.mzstatic.com/image/thumb/';
+  let body = page('Apple Music에서 만나는 AC&amp;DC', base + 'AMCArtistImages221/v4/5f/ami_cropped.png/1200x630cw.png');
+  const calls = [];
+  t.mock.method(globalThis, 'fetch', async url => { calls.push(url); return new Response(body); });
+  const ask = (path, origin = 'https://likelikelikeit.github.io') => worker.fetch(new Request('https://music.example' + path, {headers:{origin}}), {});
+  assert.deepEqual(await (await ask('/artist?id=9')).json(), {name:'AC&DC', photo:base + 'AMCArtistImages221/v4/5f/ami_cropped.png'});
+  assert.deepEqual(calls, ['https://music.apple.com/kr/artist/9?l=ko']);
+  assert.equal((await ask('/artist?id=9', 'https://evil.example')).status, 403);
+  body = page('Apple Music에서 만나는 가수', base + 'Music211/v4/aa/cover.jpg/1200x630cw.png');
+  assert.deepEqual(await (await ask('/artist?id=9')).json(), {name:'가수', photo:null});
+  body = page('가수', 'https://evil.example/AMCArtistImages221/x.png/1.png');
+  assert.equal((await (await ask('/artist?id=9')).json()).photo, null);
+  body = '<html></html>'; assert.equal((await (await ask('/artist?id=9')).json()).error, 'artist_not_found');
+});
+
 test('국문 제목 조회: 한국 스토어에 없으면 미국 스토어', async t => {
   const calls = [];
   let kr = 404;
