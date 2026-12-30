@@ -2,6 +2,7 @@
 ## 허브 문서 연결
 
 - 앨범 `#album=<id>`, 곡 `#track=<id>`, 아티스트 `#artist=<key>` 주소로 상세 창을 연다.
+- 화면에 나오는 아티스트와 앨범 이름은 `linkR`, `linkAT`로 그린다. 누르면 줄이나 카드의 원래 동작 대신 그 아티스트나 앨범의 창이 열린다. 새 화면에서도 이 함수를 쓴다.
 - 앨범과 곡 창의 모양은 메뉴의 `설정`에서 바꾼다. `settings.winLook`에 `split`(두 칸, 기본)·`tabs`(탭)·`cover`(큰 커버)·`jacket`(재킷)을 저장한다. 내용과 동작은 `renderRecSheet` 하나이고 모양마다 배치만 다르다.
 - `설정`의 `리퀴드 글래스`(`settings.winGlass`, 기본 꺼짐)를 켜면 창이 뒤 화면을 비춘다. 가장자리 굴절은 크로미움에서만 보이고 다른 브라우저는 흐림만 쓴다.
 - 점수 슬라이더 모양도 `설정`에서 바꾼다. `settings.slider`에 `SLIDERS`의 열쇠(`fader`·`bar`·`hatch`·`wave`·`meter`·`dial`·`record`·`string`·`piano`·`staff`·`number`·`fill`)를 저장하고, 없으면 `record`다. `wave`는 장식 무늬이고 음원 파형이 아니다.
