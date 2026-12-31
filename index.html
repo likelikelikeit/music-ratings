@@ -941,6 +941,9 @@ body:has(.aw-stage) .toast.act{bottom:auto;top:calc(var(--bh,54px) + 18px)}
 .aw-s>.aw-note{margin-top:12px}
 .aw-row{display:flex;gap:16px;align-items:flex-start;overflow-x:auto;margin:0 -22px;padding:4px 22px 10px;scroll-snap-type:x proximity;scroll-padding-left:22px;scrollbar-width:none;position:relative}
 .aw-row::-webkit-scrollbar{display:none}
+.sl{position:relative}.sl>.ms{scroll-snap-type:none}.sl>.drag{user-select:none;-webkit-user-select:none}.sl>.drag,.sl>.drag *{cursor:grabbing}
+.sl>.sl-b{position:absolute;z-index:3;top:var(--y,50%);translate:0 -50%;width:44px;height:44px;background:rgba(38,38,42,.82);color:#fff;-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);box-shadow:0 4px 18px rgba(0,0,0,.35)}
+.sl>.sl-b:hover{background:rgba(70,70,76,.92)}.sl>.sl-b[hidden]{display:none}.sl>.pv{left:-10px}.sl>.nx{right:-10px}:is(.aud,.av-time) .sl>.pv{left:10px}:is(.aud,.av-time) .sl>.nx{right:10px}
 .aw-n{flex:none;width:clamp(132px,13vw,168px);scroll-snap-align:start}
 .aw-n .cv{position:relative;display:block;width:100%;aspect-ratio:1;border-radius:12px}
 .aw-n .cv>button:first-child{display:block;width:100%;height:100%;border-radius:inherit;overflow:hidden;background:var(--sunken);box-shadow:0 4px 16px rgba(0,0,0,.18)}
@@ -3843,6 +3846,7 @@ function drawTimeline(a, albs) {
     yr = y;
     return `<button class="a${isNum(o.v) ? "" : " no"}" data-aid="${esc(o.x.id)}" title="${esc(nameA(o.x))}" aria-label="${esc(nameA(o.x))}" style="left:${o.X}px;top:${o.Y + 12}px"><span class="cv">${artHTML(o.x)}</span><b style="color:${hue(o.v)}">${isNum(o.v) ? fmt(r1(o.v)) : "–"}</b></button>${tag}`;
   }).join("");
+  slideRow(box);
   box.scrollLeft = w;
   $$("[data-aid]", tr).forEach(b => b.onclick = () => openSheet("album", b.dataset.aid));
 }
@@ -4298,18 +4302,21 @@ function seedFromHalves(year, entity) {
     for (const c of aw.cats) {
       if (c.entity !== entity || !c.winner) continue;
       const w = c.winner;
-      if (!out.some(n => n.type === w.type && n.id === w.id)) out.push(nomLive(w) ? { type: w.type, id: w.id } : cleanNom(w));
+      if (!out.some(n => sameNom(n, w))) out.push(nomLive(w) ? { type: w.type, id: w.id } : cleanNom(w));
     }
   }
   return out;
 }
 function fillNominees(c, year, ph) {
-  const have = new Set(c.nominees.map(n => n.type + n.id));
-  const add = (list) => { for (const n of list) if (!have.has(n.type + n.id)) { have.add(n.type + n.id); c.nominees.push(n); } };
+  const have = new Set(c.nominees.map(nomKey));
+  const add = (list) => { for (const n of list) if (!have.has(nomKey(n))) { have.add(nomKey(n)); c.nominees.push(n); } };
   if (ph === "full") add(seedFromHalves(year, c.entity));
   add(autoNominees(year, c.entity, 5, ph));
   if (c.winner) freezeCat(c, year, ph);
 }
+/* 후보끼리 같은지 볼 때 쓰는 키. 아티스트는 후보로 넣은 뒤에 이름이 묶이면 대표 키가 바뀌므로 지금 대표 키로 본다. */
+const nomKey = (n) => n.type + (n.type === "artist" ? primaryKey(n.id) : n.id);
+const sameNom = (a, b) => !!a && !!b && nomKey(a) === nomKey(b);
 const nomLive = (n) => n.type === "album" ? album(n.id) : n.type === "track" ? track(n.id) : artistByKey(n.id);
 /* 지금 기록으로 본 후보. 아티스트는 그 시상 기간에 발매된 곡만 센다. */
 function nomNow(n, year, ph) {
@@ -4374,7 +4381,7 @@ function bindNomAdd(type, id) {
     const [year, ph, cid] = v.split("|");
     const c = (awardOf(year, ph) || { cats: [] }).cats.find(x => x.id === cid);
     if (!c) return;
-    if (c.nominees.some(n => n.type === type && n.id === id)) return toast("이미 후보에 있습니다");
+    if (c.nominees.some(n => sameNom(n, { type, id }))) return toast("이미 후보에 있습니다");
     mark("후보 추가");
     c.nominees.push({ type, id });
     if (c.winner) freezeCat(c, year, ph);
@@ -4387,7 +4394,6 @@ function bindNomAdd(type, id) {
 const AW_LOOKS = [["shelf", "선반"], ["stage", "무대"], ["poster", "포스터"]];
 const awLook = () => AW_LOOKS.some(l => l[0] === db.settings.awardLook) ? db.settings.awardLook : "shelf";
 const awCat = (id) => { const a = awardOf(ui.awardYear, ui.awardPhase); return a ? a.cats.find(c => c.id === id) : null; };
-const sameNom = (a, b) => !!a && !!b && a.type === b.type && a.id === b.id;
 const onDark = () => document.documentElement.dataset.theme === "dark";
 const ENT_UNIT = { album: ["앨범", "장"], track: ["곡", "곡"], artist: ["아티스트", "명"] };
 
@@ -4395,7 +4401,7 @@ const ENT_UNIT = { album: ["앨범", "장"], track: ["곡", "곡"], artist: ["�
 function catView(c) {
   const y = ui.awardYear, ph = ui.awardPhase;
   const all = c.nominees.some(n => sameNom(n, c.winner)) || !c.winner ? c.nominees : [c.winner, ...c.nominees];
-  const list = all.map(n => {
+  const list = all.filter((n, i) => all.findIndex(z => sameNom(z, n)) === i).map(n => {
     const won = sameNom(n, c.winner), i = nomInfo(won && c.winner.snap ? c.winner : n, y, ph), o = nomLive(n);
     if (!i) return null;
     const key = `data-cid="${esc(c.id)}" data-nt="${esc(n.type)}" data-ni="${esc(n.id)}"`;
@@ -4475,6 +4481,7 @@ function renderAwards() {
   const box = el.wrap;
   box.style.setProperty("--bh", $(".bar").offsetHeight + "px");
   box.innerHTML = !views.length ? `<div class="pg">${bar}${awEmpty(y, ph)}</div>` : { shelf: awShelf, stage: awStage, poster: awPoster }[look](bar, views, y, ph);
+  $$(".aw-row,.aw-stage .rw", box).forEach(n => slideRow(n, $(".aw-n:not(.won) .cv,.aw-th", n)));
   $$("[data-keep]", box).forEach(n => { n.scrollLeft = at.get(n.dataset.keep) || 0; });
   const ys = $("#awYear");
   ys.value = y;
@@ -4485,6 +4492,56 @@ function renderAwards() {
   });
   if (look === "stage") { const t = $(".aw-th.on", box); if (t) { const r = t.parentNode; r.scrollLeft = t.offsetLeft - (r.clientWidth - t.offsetWidth) / 2; } }
   if (views.some(v => v.c.entity === "artist")) fillPhotos();
+}
+/* 가로로 넘기는 줄. 마우스로는 밀 수 없으므로 양옆 화살표와 끌기를 붙인다. 손가락과 트랙패드는 그대로 민다.
+   줄을 감싸면 보던 자리가 처음으로 돌아가므로 scrollLeft를 되돌리기 전에 부른다. ref는 화살표 높이를 맞출 커버다. */
+function slideRow(row, ref) {
+  if (!matchMedia("(any-pointer:fine)").matches) return;
+  const box = document.createElement("div");
+  box.className = "sl";
+  row.before(box);
+  box.append(row);
+  box.insertAdjacentHTML("beforeend", icoBtn("l", "이전", `tabindex="-1" hidden`, "sl-b pv") + icoBtn("r", "다음", `tabindex="-1" hidden`, "sl-b nx"));
+  row.classList.add("ms");
+  const [pv, nx] = $$(".sl-b", box);
+  const show = () => {
+    pv.hidden = row.scrollLeft < 4;
+    nx.hidden = row.scrollLeft + row.clientWidth > row.scrollWidth - 4;
+    if (!ref) return;
+    const c = ref.getBoundingClientRect();
+    box.style.setProperty("--y", c.top + c.height / 2 - box.getBoundingClientRect().top + "px");
+  };
+  /* 잘려 보이던 것부터 이어서 보이게 넘긴다 */
+  const go = (d) => {
+    const w = row.clientWidth, x0 = row.getBoundingClientRect().left, pad = parseFloat(getComputedStyle(row).paddingLeft) || 0;
+    const at = [...row.children].map(n => { const c = n.getBoundingClientRect(); return [c.left - x0, c.right - x0]; });
+    const cut = d > 0 ? at.find(x => x[1] > w - 2) : at.reverse().find(x => x[0] < -2);
+    let by = !cut ? 0 : d > 0 ? cut[0] - pad : cut[1] - w + pad;
+    if (at.length < 2 || by * d < 40) by = d * w * .8;
+    row.scrollBy({ left: by, behavior: matchMedia("(prefers-reduced-motion:reduce)").matches ? "auto" : "smooth" });
+  };
+  pv.onclick = () => go(-1);
+  nx.onclick = () => go(1);
+  row.addEventListener("scroll", show, { passive: true });
+  new ResizeObserver(show).observe(row);
+  let moved = false;
+  row.addEventListener("pointerdown", (e) => {
+    moved = false;
+    if (e.pointerType !== "mouse" || e.button || row.scrollWidth <= row.clientWidth) return;
+    const x = e.clientX, s = row.scrollLeft, end = new AbortController(), on = { signal: end.signal };
+    const stop = () => { end.abort(); row.classList.remove("drag"); };
+    addEventListener("pointermove", (m) => {
+      if (!moved && Math.abs(m.clientX - x) < 6) return;
+      moved = true;
+      row.classList.add("drag");
+      row.scrollLeft = s + x - m.clientX;
+    }, on);
+    addEventListener("pointerup", stop, on);
+    addEventListener("pointercancel", stop, on);
+  });
+  row.addEventListener("dragstart", (e) => e.preventDefault());
+  /* 끌고 놓은 것은 누른 것이 아니다 */
+  row.addEventListener("click", (e) => { if (moved) { e.preventDefault(); e.stopPropagation(); moved = false; } }, true);
 }
 /* 커버 대표색을 --c(바탕), --f(글씨)로 넣는다 */
 function toneOn(node, a) {
@@ -4735,7 +4792,7 @@ function openNomAdd(cid) {
   el.dlgBody.innerHTML = `<div class="aw-add"><label class="searchbox">${ico("search")}<input id="nomQ" placeholder="제목, 아티스트 검색" autocomplete="off" aria-label="후보 검색"></label>
       <p class="hint">${esc(y)}년${ph === "full" ? "" : " " + P.label} 발매 ${unit} ${many.toLocaleString()}${cnt} · 점수 높은 순</p><div class="ls"></div></div>`;
   const ls = $(".ls", el.dlgBody), q = $("#nomQ");
-  const has = (id) => { const c = awCat(cid); return !!c && c.nominees.some(n => n.type === type && n.id === id); };
+  const has = (id) => { const c = awCat(cid); return !!c && c.nominees.some(n => sameNom(n, { type, id })); };
   const paint = () => {
     const k = q.value.trim().toLowerCase(), hits = pool.filter(x => k ? hit(x.q, k) : x.on), top = hits.slice(0, 100);
     ls.innerHTML = top.map((x, i) => `${!x.on && (!i || top[i - 1].on) ? `<h3>다른 시기 발매</h3>` : ""}<button class="aw-ar" data-id="${esc(x.id)}" aria-pressed="${has(x.id)}">
